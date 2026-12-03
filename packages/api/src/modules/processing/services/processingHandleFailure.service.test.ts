@@ -20,7 +20,7 @@ describe("Service: ProcessingHandleFailureService", () => {
   beforeEach(context => {
     context.container.registerInstance<IJobProvider>("JobProvider", {
       initialization: Promise.resolve(),
-      add: () => undefined,
+      add: async () => undefined,
       close: async () => undefined,
     });
 

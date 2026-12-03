@@ -421,6 +421,319 @@ describe("E2E: UserProcessingResolver", () => {
     });
   });
 
+  const typedProcessorConfiguration = {
+    ...validProcessorConfiguration,
+    parameters: [
+      {
+        sequence: 1,
+        name: "epochs",
+        description: "Training epochs",
+        type: PROCESSOR_PARAMETER_TYPE.INTEGER,
+        is_required: true,
+        default_value: "20",
+        options: null,
+      },
+      {
+        sequence: 2,
+        name: "learning_rate",
+        description: "Learning rate",
+        type: PROCESSOR_PARAMETER_TYPE.FLOAT,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 3,
+        name: "use_gpu",
+        description: "Use the GPU",
+        type: PROCESSOR_PARAMETER_TYPE.FLAG,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 4,
+        name: "model_type",
+        description: "Generative model",
+        type: PROCESSOR_PARAMETER_TYPE.SELECT,
+        is_required: false,
+        default_value: "adversarial",
+        options: ["adversarial", "smote"],
+      },
+      {
+        sequence: 5,
+        name: "classifier",
+        description: "Classifiers",
+        type: PROCESSOR_PARAMETER_TYPE.MULTI_SELECT,
+        is_required: false,
+        default_value: null,
+        options: ["RandomForest", "KNN", "DecisionTree"],
+      },
+      {
+        sequence: 6,
+        name: "save_data",
+        description: "Save generated data",
+        type: PROCESSOR_PARAMETER_TYPE.SELECT,
+        is_required: false,
+        default_value: null,
+        options: ["True", "False"],
+      },
+      {
+        sequence: 7,
+        name: "label",
+        description: "Run label",
+        type: PROCESSOR_PARAMETER_TYPE.STRING,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 8,
+        name: "shuffle",
+        description: "Shuffle the rows",
+        type: PROCESSOR_PARAMETER_TYPE.BOOLEAN,
+        is_required: false,
+        default_value: null,
+        options: null,
+        true_value: "True",
+        false_value: "",
+      },
+      {
+        sequence: 9,
+        name: "dropout",
+        description: "Dropout rate",
+        type: PROCESSOR_PARAMETER_TYPE.FLOAT,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 10,
+        name: "run_name",
+        description: "Run name",
+        type: PROCESSOR_PARAMETER_TYPE.STRING,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 11,
+        name: "dense_layer_sizes_g",
+        description: "Generator dense layer sizes",
+        type: PROCESSOR_PARAMETER_TYPE.INTEGER_LIST,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 12,
+        name: "dropout_rates",
+        description: "Dropout rates",
+        type: PROCESSOR_PARAMETER_TYPE.FLOAT_LIST,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 13,
+        name: "training_metric",
+        description: "Training metrics",
+        type: PROCESSOR_PARAMETER_TYPE.STRING_LIST,
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+    ],
+  };
+
+  const seedTypedProcessorRequest = async (email: string) => {
+    const user = await userFactory.create({ email });
+    const processor = await processorFactory.create({
+      visibility: PROCESSOR_VISIBILITY.PUBLIC,
+      configuration: typedProcessorConfiguration,
+    });
+    const file = await fileFactory.create({
+      provider_status: FILE_PROVIDER_STATUS.READY,
+      public_url: "https://example.com/file.csv",
+      public_url_expires_at: faker.date.future(),
+    });
+    const dataset = await datasetFactory.create(
+      { user_id: user.id, visibility: DATASET_VISIBILITY.PUBLIC },
+      { associations: { file } },
+    );
+
+    return { processor, dataset };
+  };
+
+  const requestProcessingMutation = gql`
+    mutation UserRequestDatasetProcessing(
+      $data: RequestDatasetProcessingSchema!
+    ) {
+      userRequestDatasetProcessing(data: $data) {
+        id
+      }
+    }
+  `;
+
+  it("should store a value of every parameter type in the form sent to the processor and leave out optional parameters that are blank or omitted", async context => {
+    const { processor, dataset } = await seedTypedProcessorRequest(
+      context.userSession.email,
+    );
+
+    const response = await context
+      .userAuthorized(context.request.post("/graphql"))
+      .send({
+        query: requestProcessingMutation,
+        variables: {
+          data: {
+            processor_id: processor.id,
+            dataset_id: dataset.id,
+            parameters: [
+              { name: "epochs", value: "050" },
+              { name: "learning_rate", value: "" },
+              { name: "use_gpu", value: "ON" },
+              { name: "classifier", value: "KNN, RandomForest" },
+              { name: "save_data", value: "False" },
+              { name: "label", value: "   " },
+              { name: "shuffle", value: "YES" },
+              { name: "dropout", value: " 0.5 " },
+              { name: "run_name", value: " run  one\tlast " },
+              { name: "dense_layer_sizes_g", value: " 512, 256 ,256" },
+              { name: "dropout_rates", value: "0.2,-0.5" },
+              { name: "training_metric", value: "accuracy, accuracy" },
+            ],
+          },
+        },
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.errors).toBeUndefined();
+    const processing = await context.repositories.ProcessingRepository.findOne({
+      id: response.body.data.userRequestDatasetProcessing.id,
+    });
+    expect(processing?.configuration).toEqual([
+      { key: "epochs", value: "050" },
+      { key: "use_gpu", value: "true" },
+      { key: "classifier", value: "KNN,RandomForest" },
+      { key: "save_data", value: "False" },
+      { key: "shuffle", value: "true" },
+      { key: "dropout", value: "0.5" },
+      { key: "run_name", value: "run  one\tlast" },
+      { key: "dense_layer_sizes_g", value: "512,256,256" },
+      { key: "dropout_rates", value: "0.2,-0.5" },
+      { key: "training_metric", value: "accuracy,accuracy" },
+    ]);
+  });
+
+  it.for([
+    ["classifier", "KNN,SVM"],
+    ["classifier", "KNN,KNN"],
+    ["model_type", "wasserstein"],
+    ["learning_rate", "fast"],
+    ["use_gpu", "maybe"],
+    ["shuffle", "2"],
+    ["dense_layer_sizes_g", "512,abc"],
+    ["dropout_rates", "-1e-5"],
+    ["training_metric", "accuracy,-f1"],
+  ] as const)(
+    "should return an error requesting a processing when %s is %j",
+    async ([name, value], context) => {
+      const { processor, dataset } = await seedTypedProcessorRequest(
+        context.userSession.email,
+      );
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: requestProcessingMutation,
+          variables: {
+            data: {
+              processor_id: processor.id,
+              dataset_id: dataset.id,
+              parameters: [
+                { name: "epochs", value: "5" },
+                { name, value },
+              ],
+            },
+          },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          message: `Invalid value for parameter ${name}.`,
+          extensions: {
+            code: "@validate_processor_configuration_parameters/INVALID_PARAMETER",
+          },
+        }),
+      ]);
+      expect(response.body.data).toBeNull();
+    },
+  );
+
+  it("should use the default value of a required parameter the request leaves out", async context => {
+    const { processor, dataset } = await seedTypedProcessorRequest(
+      context.userSession.email,
+    );
+
+    const response = await context
+      .userAuthorized(context.request.post("/graphql"))
+      .send({
+        query: requestProcessingMutation,
+        variables: {
+          data: {
+            processor_id: processor.id,
+            dataset_id: dataset.id,
+            parameters: [],
+          },
+        },
+      });
+
+    expect(response.body.errors).toBeUndefined();
+    const processing = await context.repositories.ProcessingRepository.findOne({
+      id: response.body.data.userRequestDatasetProcessing.id,
+    });
+    expect(processing?.configuration).toEqual([{ key: "epochs", value: "20" }]);
+  });
+
+  it("should return an error requesting a processing when a required parameter without a default value is blank", async context => {
+    const { dataset } = await seedTypedProcessorRequest(
+      context.userSession.email,
+    );
+    const processor = await processorFactory.create({
+      visibility: PROCESSOR_VISIBILITY.PUBLIC,
+      configuration: {
+        ...typedProcessorConfiguration,
+        parameters: typedProcessorConfiguration.parameters.map(parameter => ({
+          ...parameter,
+          default_value: null,
+        })),
+      },
+    });
+
+    const response = await context
+      .userAuthorized(context.request.post("/graphql"))
+      .send({
+        query: requestProcessingMutation,
+        variables: {
+          data: {
+            processor_id: processor.id,
+            dataset_id: dataset.id,
+            parameters: [{ name: "epochs", value: " " }],
+          },
+        },
+      });
+
+    expect(response.body.errors).toEqual([
+      expect.objectContaining({
+        message: "Missing required parameter epochs.",
+        extensions: {
+          code: "@validate_processor_configuration_parameters/MISSING_PARAMETER",
+        },
+      }),
+    ]);
+    expect(response.body.data).toBeNull();
+  });
+
   it("should return an error requesting a dataset processing when the dataset is not available", async context => {
     const user = await userFactory.create({
       email: context.userSession.email,

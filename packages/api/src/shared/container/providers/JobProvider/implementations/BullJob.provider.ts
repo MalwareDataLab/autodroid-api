@@ -319,16 +319,16 @@ class BullJobProvider implements IJobProvider {
     });
   }
 
-  public add<T extends keyof typeof Jobs>(
+  public async add<T extends keyof typeof Jobs>(
     name: T,
     data: JobType<T>,
     options?: IJobOptionsDTO,
-  ): void {
+  ): Promise<void> {
     const selectedModule = this.modules.find(
       ({ jobModule }) => jobModule.name === name,
     );
     if (selectedModule)
-      selectedModule.queue.add(data, {
+      await selectedModule.queue.add(data, {
         ...this.defaultJobOptions,
         ...selectedModule.jobModule.jobOptions,
         ...options,

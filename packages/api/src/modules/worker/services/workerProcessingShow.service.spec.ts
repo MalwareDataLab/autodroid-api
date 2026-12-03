@@ -28,6 +28,8 @@ describe("Service: WorkerProcessingShowService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     workerProcessingShowService = new WorkerProcessingShowService(
@@ -58,6 +60,27 @@ describe("Service: WorkerProcessingShowService", () => {
       workerProcessingShowService.execute({
         worker,
         processing_id: faker.string.uuid(),
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_processing_show_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+  });
+
+  it("should throw as not found when the processing runs on another worker", async () => {
+    const worker = workerFactory.build();
+
+    const processing = processingFactory.build({
+      worker_id: workerFactory.build().id,
+    });
+
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+
+    await expect(() =>
+      workerProcessingShowService.execute({
+        worker,
+        processing_id: processing.id,
       }),
     ).rejects.toThrowError(
       expect.objectContaining({

@@ -32,11 +32,13 @@ describe("Service: ProcessingHandleFailureService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     jobProviderMock = {
       initialization: Promise.resolve(),
-      add: vi.fn(),
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
 

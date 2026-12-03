@@ -21,15 +21,19 @@ import { IWebsocketProvider } from "@shared/container/providers/WebsocketProvide
 
 // Util import
 import { validateProcessor } from "@modules/processor/utils/validateProcessor.util";
+import { parse } from "@shared/utils/instanceParser";
 import { logger } from "@shared/utils/logger";
 
 // Enum import
 import { FILE_PROVIDER_STATUS } from "@modules/file/types/fileProviderStatus.enum";
 import { PROCESSING_STATUS } from "@modules/processing/types/processingStatus.enum";
+import { PROCESSOR_PARAMETER_TYPE } from "@modules/processor/types/processorParameterType.enum";
 import { SORT_ORDER } from "@modules/sorting/types/sortOrder.enum";
 
 // Entity import
 import { File } from "@modules/file/entities/file.entity";
+import { ProcessingParameter } from "@modules/processing/entities/processingParameter.entity";
+import { ProcessorParameter } from "@modules/processor/entities/processorParameter.entity";
 
 // Repository import
 import { IProcessingRepository } from "@modules/processing/repositories/IProcessing.repository";
@@ -39,6 +43,7 @@ import { IWorkerRepository } from "@modules/worker/repositories/IWorker.reposito
 import { datasetFactory } from "@modules/dataset/entities/factories/dataset.factory";
 import { fileFactory } from "@modules/file/entities/factories/file.factory";
 import { processingFactory } from "@modules/processing/entities/factories/processing.factory";
+import { processorFactory } from "@modules/processor/entities/factories/processor.factory";
 import { workerFactory } from "@modules/worker/entities/factories/worker.factory";
 
 // Target import
@@ -73,8 +78,33 @@ const buildProcessing = (
 
   return processingFactory.build(
     { started_at: null, attempts: 0, ...overrides },
-    { associations: { dataset } },
+    { associations: { dataset, processor: processorFactory.build() } },
   );
+};
+
+const buildProcessingOfParameter = (
+  parameter: Partial<ProcessorParameter>,
+  value: string,
+) => {
+  const processor = processorFactory.build();
+  processor.configuration.parameters = [
+    {
+      sequence: 0,
+      name: "field",
+      description: "field",
+      type: PROCESSOR_PARAMETER_TYPE.STRING,
+      is_required: false,
+      default_value: null,
+      options: null,
+      ...parameter,
+    },
+  ];
+  const processing = buildProcessing({
+    configuration: [{ key: "field", value }],
+  });
+  processing.processor = processor;
+  processing.processor_id = processor.id;
+  return processing;
 };
 
 describe("Provider: DatasetProcessorProvider", () => {
@@ -123,6 +153,8 @@ describe("Provider: DatasetProcessorProvider", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     inMemoryDatabaseProviderMock = {
@@ -290,7 +322,9 @@ describe("Provider: DatasetProcessorProvider", () => {
     websocketProviderMock.once.mockImplementationOnce((_event, l) =>
       (l as any)({}),
     );
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const result = await (provider as any).dispatchProcessToWorker({
       worker_id: worker.id,
@@ -298,10 +332,89 @@ describe("Provider: DatasetProcessorProvider", () => {
     });
 
     expect(result).toEqual(updatedProcessing);
-    expect(processingRepositoryMock.updateOne).toHaveBeenCalledWith(
-      { id: processing.id },
+    expect(processingRepositoryMock.updateOneForWorker).toHaveBeenCalledWith(
+      { id: processing.id, worker_id: worker.id },
       { worker_id: worker.id },
     );
+    expect(
+      processingRepositoryMock.updateOneForWorker.mock.invocationCallOrder[0],
+    ).toBeGreaterThan(
+      websocketProviderMock.sendMessageToRoom.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("should keep the processing assigned to the worker that acquired it when counting the worker load fails", async () => {
+    const worker = workerFactory.build();
+    const processing = buildProcessing({ attempts: 0 });
+    vi.spyOn(provider as any, "getWorkerById").mockResolvedValueOnce(worker);
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    const processedFile = fileFactory.build();
+    processedFile.public_url = faker.internet.url();
+    processedFile.provider_status = FILE_PROVIDER_STATUS.READY;
+    fileProcessSpy.mockResolvedValueOnce(processedFile);
+    websocketProviderMock.once.mockImplementationOnce((_event, l) =>
+      (l as any)({}),
+    );
+    processingRepositoryMock.updateOneForWorker.mockResolvedValue(processing);
+    inMemoryDatabaseProviderMock.connection.hincrby.mockRejectedValueOnce(
+      new Error("redis unavailable"),
+    );
+
+    await expect(
+      (provider as any).dispatchProcessToWorker({
+        worker_id: worker.id,
+        processing_id: processing.id,
+      }),
+    ).rejects.toThrowError();
+
+    expect(processingRepositoryMock.updateOneForWorker.mock.calls).toEqual([
+      [{ id: processing.id, worker_id: worker.id }, { worker_id: worker.id }],
+      [
+        { id: processing.id, worker_id: worker.id },
+        { attempts: 1, message: "An error occurred." },
+      ],
+    ]);
+  });
+
+  it("should not hand a processing to a worker when another worker claimed it during the acquisition, and leave the worker load untouched", async () => {
+    const worker = workerFactory.build();
+    const processing = buildProcessing({ attempts: 0 });
+    vi.spyOn(provider as any, "getWorkerById").mockResolvedValueOnce(worker);
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    const processedFile = fileFactory.build();
+    processedFile.public_url = faker.internet.url();
+    processedFile.provider_status = FILE_PROVIDER_STATUS.READY;
+    fileProcessSpy.mockResolvedValueOnce(processedFile);
+    websocketProviderMock.once.mockImplementationOnce((_event, l) =>
+      (l as any)({}),
+    );
+    processingRepositoryMock.updateOneForWorker.mockResolvedValue(null);
+
+    await expect(
+      (provider as any).dispatchProcessToWorker({
+        worker_id: worker.id,
+        processing_id: processing.id,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@dataset_processor_provider_dispatch_process/PROCESSING_ALREADY_ASSIGNED",
+      }),
+    );
+
+    expect(
+      inMemoryDatabaseProviderMock.connection.hincrby,
+    ).not.toHaveBeenCalled();
+    expect(processingRepositoryMock.updateOne).not.toHaveBeenCalled();
+    expect(processingRepositoryMock.updateOneForWorker.mock.calls).toEqual([
+      [{ id: processing.id, worker_id: worker.id }, { worker_id: worker.id }],
+      [
+        { id: processing.id, worker_id: worker.id },
+        {
+          attempts: 1,
+          message: "Processing already assigned to another worker.",
+        },
+      ],
+    ]);
   });
 
   it("should dispatch logging the worker id when the worker has no name", async () => {
@@ -317,7 +430,9 @@ describe("Provider: DatasetProcessorProvider", () => {
     websocketProviderMock.once.mockImplementationOnce((_event, l) =>
       (l as any)({}),
     );
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(processing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      processing,
+    );
 
     await (provider as any).dispatchProcessToWorker({
       worker_id: worker.id,
@@ -391,7 +506,9 @@ describe("Provider: DatasetProcessorProvider", () => {
     processedFile.public_url = null as any;
     processedFile.provider_status = FILE_PROVIDER_STATUS.READY;
     fileProcessSpy.mockResolvedValueOnce(processedFile);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(processing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      processing,
+    );
 
     await expect(
       (provider as any).dispatchProcessToWorker({
@@ -403,11 +520,43 @@ describe("Provider: DatasetProcessorProvider", () => {
         key: "@dataset_processor_provider_dispatch_process/DATASET_NOT_AVAILABLE",
       }),
     );
-    expect(processingRepositoryMock.updateOne).toHaveBeenCalledWith(
-      { id: processing.id },
+    expect(processingRepositoryMock.updateOneForWorker).toHaveBeenCalledWith(
+      { id: processing.id, worker_id: worker.id },
       expect.objectContaining({ message: "Dataset not available." }),
     );
   });
+
+  it.for([
+    [null, 1],
+    [0, 1],
+    [1, 2],
+    [3, 4],
+  ])(
+    "should count a failed dispatch of a processing that had %j attempts as attempt %j",
+    async ([previousAttempts, expectedAttempts]) => {
+      const worker = workerFactory.build();
+      const processing = buildProcessing({ attempts: previousAttempts });
+      vi.spyOn(provider as any, "getWorkerById").mockResolvedValueOnce(worker);
+      processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+      const processedFile = fileFactory.build();
+      processedFile.public_url = null as any;
+      fileProcessSpy.mockResolvedValueOnce(processedFile);
+      processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+        processing,
+      );
+
+      await expect(
+        (provider as any).dispatchProcessToWorker({
+          worker_id: worker.id,
+          processing_id: processing.id,
+        }),
+      ).rejects.toThrowError();
+      expect(processingRepositoryMock.updateOneForWorker).toHaveBeenCalledWith(
+        { id: processing.id, worker_id: worker.id },
+        expect.objectContaining({ attempts: expectedAttempts }),
+      );
+    },
+  );
 
   it("should throw when the processed dataset is not ready", async () => {
     const worker = workerFactory.build();
@@ -418,7 +567,9 @@ describe("Provider: DatasetProcessorProvider", () => {
     processedFile.public_url = faker.internet.url();
     processedFile.provider_status = FILE_PROVIDER_STATUS.PENDING;
     fileProcessSpy.mockResolvedValueOnce(processedFile);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(processing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      processing,
+    );
 
     await expect(
       (provider as any).dispatchProcessToWorker({
@@ -442,7 +593,7 @@ describe("Provider: DatasetProcessorProvider", () => {
     processedFile.public_url = faker.internet.url();
     processedFile.provider_status = FILE_PROVIDER_STATUS.READY;
     fileProcessSpy.mockResolvedValueOnce(processedFile);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(processing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValue(processing);
 
     const promise = (provider as any)
       .dispatchProcessToWorker({
@@ -460,6 +611,15 @@ describe("Provider: DatasetProcessorProvider", () => {
       }),
     );
     expect(websocketProviderMock.off).toHaveBeenCalled();
+    expect(processingRepositoryMock.updateOneForWorker.mock.calls).toEqual([
+      [
+        { id: processing.id, worker_id: worker.id },
+        {
+          attempts: 1,
+          message: "Worker has not responded with processing acquired.",
+        },
+      ],
+    ]);
   });
 
   it("should wrap non-app errors as a dispatch error and swallow the update failure", async () => {
@@ -468,7 +628,7 @@ describe("Provider: DatasetProcessorProvider", () => {
     vi.spyOn(provider as any, "getWorkerById").mockResolvedValueOnce(worker);
     processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
     fileProcessSpy.mockRejectedValueOnce(new Error("boom"));
-    processingRepositoryMock.updateOne.mockRejectedValueOnce(
+    processingRepositoryMock.updateOneForWorker.mockRejectedValueOnce(
       new Error("update failed"),
     );
 
@@ -482,8 +642,8 @@ describe("Provider: DatasetProcessorProvider", () => {
         key: "@dataset_processor_provider_dispatch_process/PROCESSING_DISPATCH_ERROR",
       }),
     );
-    expect(processingRepositoryMock.updateOne).toHaveBeenCalledWith(
-      { id: processing.id },
+    expect(processingRepositoryMock.updateOneForWorker).toHaveBeenCalledWith(
+      { id: processing.id, worker_id: worker.id },
       expect.objectContaining({ message: "An error occurred." }),
     );
   });
@@ -495,7 +655,12 @@ describe("Provider: DatasetProcessorProvider", () => {
       processing_ids: [],
     });
 
-    expect(result).toEqual({ dispatched: [], failed: [], skipped: [] });
+    expect(result).toEqual({
+      dispatched: [],
+      failed: [],
+      skipped: [],
+      rejected: [],
+    });
     expect(logger.info).toHaveBeenCalledWith("🆗 No processes to dispatch.");
   });
 
@@ -542,7 +707,12 @@ describe("Provider: DatasetProcessorProvider", () => {
     expect(dispatchSpy.mock.calls).toEqual([
       [{ processing_id: pending.id, worker_id: "worker-a" }],
     ]);
-    expect(result).toEqual({ dispatched: [pending], failed: [], skipped: [] });
+    expect(result).toEqual({
+      dispatched: [pending],
+      failed: [],
+      skipped: [],
+      rejected: [],
+    });
   });
 
   it("should throw when there are no workers available", async () => {
@@ -574,6 +744,191 @@ describe("Provider: DatasetProcessorProvider", () => {
       expect.objectContaining({
         key: "@dataset_processor_provider_dispatch_process/ALL_WORKERS_BUSY",
       }),
+    );
+  });
+
+  it("should fail a pending run whose stored value no longer fits the processor without giving it a worker slot, and dispatch the next run", async () => {
+    const invalidProcessing = buildProcessingOfParameter(
+      {
+        type: PROCESSOR_PARAMETER_TYPE.MULTI_SELECT,
+        options: ["RF"],
+      },
+      "RF,--epochs=999",
+    );
+    const validProcessing = buildProcessing();
+    processingRepositoryMock.findMany.mockResolvedValueOnce([
+      invalidProcessing,
+      validProcessing,
+    ]);
+    inMemoryDatabaseProviderMock.connection.hgetall.mockResolvedValueOnce({
+      "worker-a": "1",
+    });
+    const dispatchSpy = vi
+      .spyOn(provider as any, "dispatchProcessToWorker")
+      .mockResolvedValue(validProcessing);
+
+    const result = await provider.dispatchNotStartedProcesses({
+      processing_ids: [],
+    });
+
+    expect(dispatchSpy.mock.calls).toEqual([
+      [{ processing_id: validProcessing.id, worker_id: "worker-a" }],
+    ]);
+    expect(result).toEqual({
+      dispatched: [validProcessing],
+      failed: [],
+      skipped: [],
+      rejected: [
+        {
+          processing: invalidProcessing,
+          message: expect.stringMatching(
+            /INVALID_PARAMETER|Invalid value for parameter field\./,
+          ),
+        },
+      ],
+    });
+  });
+
+  it("should store a run value in the form the current processor reads before dispatching it, so yes saved as text runs as true once the parameter becomes a BOOLEAN", async () => {
+    const processing = buildProcessingOfParameter(
+      { type: PROCESSOR_PARAMETER_TYPE.BOOLEAN },
+      "yes",
+    );
+    processingRepositoryMock.findMany.mockResolvedValueOnce([processing]);
+    inMemoryDatabaseProviderMock.connection.hgetall.mockResolvedValueOnce({
+      "worker-a": "0",
+    });
+    const dispatchSpy = vi
+      .spyOn(provider as any, "dispatchProcessToWorker")
+      .mockResolvedValue(processing);
+
+    await provider.dispatchNotStartedProcesses({ processing_ids: [] });
+
+    expect(processingRepositoryMock.updateOne.mock.calls).toEqual([
+      [
+        { id: processing.id },
+        { configuration: [{ key: "field", value: "true" }] },
+      ],
+    ]);
+    expect(
+      processingRepositoryMock.updateOne.mock.invocationCallOrder[0],
+    ).toBeLessThan(dispatchSpy.mock.invocationCallOrder[0]);
+  });
+
+  it("should fail a pending run that misses a parameter made required after it was requested, instead of adding its default value", async () => {
+    const processing = buildProcessingOfParameter(
+      { is_required: true, default_value: "value" },
+      "",
+    );
+    processing.configuration = [];
+    processingRepositoryMock.findMany.mockResolvedValueOnce([processing]);
+    inMemoryDatabaseProviderMock.connection.hgetall.mockResolvedValueOnce({
+      "worker-a": "0",
+    });
+    const dispatchSpy = vi.spyOn(provider as any, "dispatchProcessToWorker");
+
+    const result = await provider.dispatchNotStartedProcesses({
+      processing_ids: [],
+    });
+
+    expect(result.rejected).toEqual([
+      {
+        processing,
+        message: expect.stringMatching(/MISSING_PARAMETER|Missing/),
+      },
+    ]);
+    expect(processingRepositoryMock.updateOne).not.toHaveBeenCalled();
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+
+  it("should fail only the run whose stored values cannot be read and dispatch the next run", async () => {
+    const unreadableProcessing = buildProcessing();
+    unreadableProcessing.configuration = {};
+    const validProcessing = buildProcessing();
+    processingRepositoryMock.findMany.mockResolvedValueOnce([
+      unreadableProcessing,
+      validProcessing,
+    ]);
+    inMemoryDatabaseProviderMock.connection.hgetall.mockResolvedValueOnce({
+      "worker-a": "1",
+    });
+    const dispatchSpy = vi
+      .spyOn(provider as any, "dispatchProcessToWorker")
+      .mockResolvedValue(validProcessing);
+
+    const result = await provider.dispatchNotStartedProcesses({
+      processing_ids: [],
+    });
+
+    expect(dispatchSpy.mock.calls).toEqual([
+      [{ processing_id: validProcessing.id, worker_id: "worker-a" }],
+    ]);
+    expect(result.rejected).toEqual([
+      {
+        processing: unreadableProcessing,
+        message: "The stored parameters of this run cannot be read.",
+      },
+    ]);
+  });
+
+  it("should not rewrite a run whose stored values the repository returns as parameter entities already in the form the processor reads", async () => {
+    const processing = buildProcessingOfParameter(
+      { type: PROCESSOR_PARAMETER_TYPE.BOOLEAN },
+      "true",
+    );
+    processing.configuration = parse(ProcessingParameter, [
+      { key: "field", value: "true" },
+    ]);
+    processingRepositoryMock.findMany.mockResolvedValueOnce([processing]);
+    inMemoryDatabaseProviderMock.connection.hgetall.mockResolvedValueOnce({
+      "worker-a": "0",
+    });
+    const dispatchSpy = vi
+      .spyOn(provider as any, "dispatchProcessToWorker")
+      .mockResolvedValue(processing);
+
+    await provider.dispatchNotStartedProcesses({ processing_ids: [] });
+
+    expect(processing.configuration[0]).toBeInstanceOf(ProcessingParameter);
+    expect(processingRepositoryMock.updateOne).not.toHaveBeenCalled();
+    expect(dispatchSpy).toHaveBeenCalledOnce();
+  });
+
+  it("should leave a run whose normalized values cannot be saved for the next sweep, without failing it, and dispatch the other runs", async () => {
+    const deletedProcessing = buildProcessingOfParameter(
+      { type: PROCESSOR_PARAMETER_TYPE.BOOLEAN },
+      "yes",
+    );
+    const validProcessing = buildProcessing();
+    processingRepositoryMock.findMany.mockResolvedValueOnce([
+      deletedProcessing,
+      validProcessing,
+    ]);
+    inMemoryDatabaseProviderMock.connection.hgetall.mockResolvedValueOnce({
+      "worker-a": "0",
+    });
+    processingRepositoryMock.updateOne.mockRejectedValueOnce(
+      new Error("No such record."),
+    );
+    const dispatchSpy = vi
+      .spyOn(provider as any, "dispatchProcessToWorker")
+      .mockResolvedValue(validProcessing);
+
+    const result = await provider.dispatchNotStartedProcesses({
+      processing_ids: [],
+    });
+
+    expect(dispatchSpy.mock.calls).toEqual([
+      [{ processing_id: validProcessing.id, worker_id: "worker-a" }],
+    ]);
+    expect(result).toEqual({
+      dispatched: [validProcessing],
+      failed: [],
+      skipped: [],
+      rejected: [],
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      `❎ Cannot store the parameters of processing ID ${deletedProcessing.id}. No such record.`,
     );
   });
 
@@ -619,6 +974,7 @@ describe("Provider: DatasetProcessorProvider", () => {
       dispatched: [],
       failed: [processing],
       skipped: [],
+      rejected: [],
     });
   });
 

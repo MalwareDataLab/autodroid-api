@@ -28,6 +28,7 @@ import {
   IProcessingEstimatedDatasetProcessingTimeDTO,
   IProcessingEstimatedDatasetProcessingTimeFilterDTO,
   IUpdateProcessingDTO,
+  IUpdateProcessingForWorkerFilterDTO,
 } from "@modules/processing/types/IProcessing.dto";
 import { ISortingDTO } from "@modules/sorting/types/ISorting.dto";
 
@@ -264,6 +265,34 @@ class PrismaProcessingRepository implements IProcessingRepository {
     });
 
     return parse(Processing, processing);
+  }
+
+  public async updateOneForWorker(
+    { id, worker_id, status }: IUpdateProcessingForWorkerFilterDTO,
+    data: IUpdateProcessingDTO,
+  ): Promise<Processing | null> {
+    const { count } = await this.databaseProvider.client.processing.updateMany({
+      where: {
+        id,
+        archived_at: null,
+        status,
+        OR: [{ worker_id: null }, { worker_id }],
+      },
+      data,
+    });
+
+    if (count === 0) return null;
+
+    return this.findOne({ id });
+  }
+
+  public async markAsReported(id: string): Promise<boolean> {
+    const { count } = await this.databaseProvider.client.processing.updateMany({
+      where: { id, reported_at: null },
+      data: { reported_at: new Date() },
+    });
+
+    return count === 1;
   }
 
   public async deleteOne(filter: IFindProcessingDTO): Promise<Processing> {

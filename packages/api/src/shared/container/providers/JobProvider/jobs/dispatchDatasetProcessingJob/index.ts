@@ -57,9 +57,22 @@ class DispatchDatasetProcessingJob implements IJob {
           processing_ids,
         });
 
+      const processingHandleFailureService = container.resolve(
+        ProcessingHandleFailureService,
+      );
+
+      await Promise.all(
+        processing.rejected.map(({ processing: rejectedProcessing, message }) =>
+          processingHandleFailureService.execute({
+            processing_ids: [rejectedProcessing.id],
+            message,
+          }),
+        ),
+      );
+
       done(
         null,
-        `Dispatched ${processing.dispatched.length} processes, ${processing.failed.length} failed, and ${processing.skipped.length} skipped.`,
+        `Dispatched ${processing.dispatched.length} processes, ${processing.failed.length} failed, ${processing.skipped.length} skipped and ${processing.rejected.length} rejected.`,
       );
     } catch (error: any) {
       done(

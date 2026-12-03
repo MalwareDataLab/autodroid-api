@@ -10,7 +10,13 @@ import { getFrontendConfig } from "@config/frontend";
 import { AppError } from "@shared/errors/AppError";
 
 // Provider import
-import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJob.provider";
+import {
+  IJobProvider,
+  JobType,
+} from "@shared/container/providers/JobProvider/models/IJob.provider";
+
+// Util import
+import { logger } from "@shared/utils/logger";
 
 // Enum import
 import { PROCESSING_STATUS } from "../types/processingStatus.enum";
@@ -60,7 +66,7 @@ class ProcessingReportStatusService {
             "falha",
           );
 
-    this.jobProvider.add("SendEmailNotificationJob", {
+    const notification: JobType<"SendEmailNotificationJob"> = {
       to: [
         {
           email: processing.user.email,
@@ -88,7 +94,20 @@ class ProcessingReportStatusService {
           result,
         },
       },
-    });
+    };
+
+    const isFirstReport = await this.processingRepository.markAsReported(
+      processing.id,
+    );
+    if (!isFirstReport) return;
+
+    this.jobProvider
+      .add("SendEmailNotificationJob", notification)
+      .catch((error: Error) =>
+        logger.error(
+          `❎ Cannot queue the report of processing ID ${processing.id}. ${error.message}`,
+        ),
+      );
   }
 }
 

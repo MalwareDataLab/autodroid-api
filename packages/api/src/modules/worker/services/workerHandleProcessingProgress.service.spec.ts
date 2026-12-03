@@ -32,6 +32,8 @@ describe("Service: WorkerHandleProcessingProgressService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     workerHandleProcessingProgressService =
@@ -47,7 +49,9 @@ describe("Service: WorkerHandleProcessingProgressService", () => {
     const updatedProcessing = processingFactory.build();
 
     processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const response = await workerHandleProcessingProgressService.execute({
       worker,
@@ -76,7 +80,7 @@ describe("Service: WorkerHandleProcessingProgressService", () => {
     });
 
     expect(response).toBe(processing);
-    expect(processingRepositoryMock.updateOne).not.toHaveBeenCalled();
+    expect(processingRepositoryMock.updateOneForWorker).not.toHaveBeenCalled();
   });
 
   it("should throw if the processing was not found", async () => {
@@ -96,6 +100,28 @@ describe("Service: WorkerHandleProcessingProgressService", () => {
     );
   });
 
+  it("should throw as not found when the processing runs on another worker, and leave it unchanged", async () => {
+    const worker = workerFactory.build();
+
+    const processing = processingFactory.build({
+      worker_id: workerFactory.build().id,
+    });
+
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+
+    await expect(() =>
+      workerHandleProcessingProgressService.execute({
+        worker,
+        processing_id: processing.id,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_handle_processing_progress_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+    expect(processingRepositoryMock.updateOneForWorker).not.toHaveBeenCalled();
+  });
+
   it("should throw if the processing was not updated", async () => {
     const worker = workerFactory.build();
     const processing = processingFactory.build({
@@ -104,7 +130,7 @@ describe("Service: WorkerHandleProcessingProgressService", () => {
     });
 
     processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
       null as unknown as ReturnType<typeof processingFactory.build>,
     );
 

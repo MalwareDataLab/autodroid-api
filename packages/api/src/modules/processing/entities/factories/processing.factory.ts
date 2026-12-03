@@ -58,7 +58,7 @@ const processingFactory = ProcessingFactory.define(
       attempts: 0,
       message: null,
       reported_at: null,
-      configuration: {},
+      configuration: [],
       payload: {},
 
       /** Relations */

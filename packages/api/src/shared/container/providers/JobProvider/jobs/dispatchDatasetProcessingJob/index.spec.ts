@@ -53,6 +53,7 @@ describe("Job: DispatchDatasetProcessingJob", () => {
       dispatched: [processingFactory.build(), processingFactory.build()],
       failed: [processingFactory.build()],
       skipped: [],
+      rejected: [],
     });
 
     await dispatchDatasetProcessingJob.handle(
@@ -67,7 +68,48 @@ describe("Job: DispatchDatasetProcessingJob", () => {
     });
     expect(done).toHaveBeenCalledWith(
       null,
-      "Dispatched 2 processes, 1 failed, and 0 skipped.",
+      "Dispatched 2 processes, 1 failed, 0 skipped and 0 rejected.",
+    );
+  });
+
+  it("should fail each rejected process at once with the reason its stored values no longer fit the processor", async () => {
+    const firstRejected = processingFactory.build();
+    const secondRejected = processingFactory.build();
+    datasetProcessorProvider.dispatchNotStartedProcesses.mockResolvedValueOnce({
+      dispatched: [],
+      failed: [],
+      skipped: [],
+      rejected: [
+        {
+          processing: firstRejected,
+          message: "Invalid value for parameter classifier.",
+        },
+        {
+          processing: secondRejected,
+          message: "Missing required parameter epochs.",
+        },
+      ],
+    });
+
+    await dispatchDatasetProcessingJob.handle(buildJob([]), done);
+
+    expect(processingHandleFailureService.execute.mock.calls).toEqual([
+      [
+        {
+          processing_ids: [firstRejected.id],
+          message: "Invalid value for parameter classifier.",
+        },
+      ],
+      [
+        {
+          processing_ids: [secondRejected.id],
+          message: "Missing required parameter epochs.",
+        },
+      ],
+    ]);
+    expect(done).toHaveBeenCalledWith(
+      null,
+      "Dispatched 0 processes, 0 failed, 0 skipped and 2 rejected.",
     );
   });
 

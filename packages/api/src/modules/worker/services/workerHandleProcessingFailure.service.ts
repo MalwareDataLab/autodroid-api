@@ -8,6 +8,7 @@ import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJo
 
 // Util import
 import { isProcessingSucceededAndComplete } from "@modules/processing/utils/isProcessingSucceededAndComplete.util";
+import { isProcessingAvailableToWorker } from "../utils/isProcessingAvailableToWorker.util";
 
 // Enum import
 import { PROCESSING_STATUS } from "@modules/processing/types/processingStatus.enum";
@@ -57,7 +58,7 @@ class WorkerHandleProcessingFailureService {
       id: processing_id,
     });
 
-    if (!processing)
+    if (!isProcessingAvailableToWorker(processing, worker))
       throw new AppError({
         key: "@worker_handle_processing_failure_service/PROCESSING_NOT_FOUND",
         message: "Processing not found.",
@@ -69,18 +70,19 @@ class WorkerHandleProcessingFailureService {
         message: "Processing already succeeded.",
       });
 
-    const updatedProcessing = await this.processingRepository.updateOne(
-      { id: processing_id },
-      {
-        verified_at: new Date(),
-        started_at: processing.started_at || new Date(),
-        finished_at: new Date(),
+    const updatedProcessing =
+      await this.processingRepository.updateOneForWorker(
+        { id: processing_id, worker_id: worker.id, status: processing.status },
+        {
+          verified_at: new Date(),
+          started_at: processing.started_at || new Date(),
+          finished_at: new Date(),
 
-        worker_id: worker.id,
-        status: PROCESSING_STATUS.FAILED,
-        message: data?.reason || null,
-      },
-    );
+          worker_id: worker.id,
+          status: PROCESSING_STATUS.FAILED,
+          message: data?.reason || null,
+        },
+      );
 
     if (!updatedProcessing)
       throw new AppError({

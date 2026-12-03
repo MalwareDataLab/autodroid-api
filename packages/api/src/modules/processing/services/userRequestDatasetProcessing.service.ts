@@ -16,6 +16,7 @@ import { ProcessingGuard } from "../guards/processing.guard";
 import { validateAndParseProcessingParameters } from "@modules/processing/utils/validateAndParseProcessingParameters.util";
 import { validateProcessor } from "@modules/processor/utils/validateProcessor.util";
 import { DateUtils } from "@shared/utils/dateUtils";
+import { logger } from "@shared/utils/logger";
 
 // Enum import
 import { FILE_PROVIDER_STATUS } from "@modules/file/types/fileProviderStatus.enum";
@@ -105,6 +106,7 @@ class UserRequestDatasetProcessingService {
       parameters,
       processor,
       t,
+      shouldUseRequiredDefaults: true,
     });
 
     const processing = await this.processingRepository.createOne({
@@ -136,9 +138,15 @@ class UserRequestDatasetProcessingService {
       metrics_file_id: null,
     });
 
-    this.jobProvider.add("DispatchDatasetProcessingJob", {
-      processing_ids: [processing.id],
-    });
+    this.jobProvider
+      .add("DispatchDatasetProcessingJob", {
+        processing_ids: [processing.id],
+      })
+      .catch((error: Error) =>
+        logger.error(
+          `❎ Cannot queue the dispatch of processing ID ${processing.id}. ${error.message}`,
+        ),
+      );
 
     return processing;
   }

@@ -4,7 +4,10 @@ import { inject } from "vitest";
 export const generateStorageEmulatorPath = (cloudDirectory: string) =>
   `test/${cloudDirectory}/${randomUUID()}.csv`;
 
-export const putStorageEmulatorObject = async (path: string) => {
+export const putStorageEmulatorObject = async (
+  path: string,
+  body = "column\nvalue\n",
+) => {
   const { host, bucketName } = inject("storageEmulator");
   const uploadUrl = new URL(
     `/upload/storage/v1/b/${bucketName}/o`,
@@ -16,7 +19,7 @@ export const putStorageEmulatorObject = async (path: string) => {
   const response = await fetch(uploadUrl, {
     method: "POST",
     headers: { "content-type": "text/csv" },
-    body: "column\nvalue\n",
+    body,
   });
 
   if (!response.ok)

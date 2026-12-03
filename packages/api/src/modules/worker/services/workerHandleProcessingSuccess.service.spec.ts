@@ -54,11 +54,13 @@ describe("Service: WorkerHandleProcessingSuccessService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     jobProviderMock = {
       initialization: Promise.resolve(),
-      add: vi.fn(),
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
 
@@ -93,7 +95,9 @@ describe("Service: WorkerHandleProcessingSuccessService", () => {
     processingRepositoryMock.findOne
       .mockResolvedValueOnce(processing)
       .mockResolvedValueOnce(updatedProcessing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const response = await workerHandleProcessingSuccessService.execute({
       worker,
@@ -101,8 +105,12 @@ describe("Service: WorkerHandleProcessingSuccessService", () => {
     });
 
     expect(response).toBe(updatedProcessing);
-    expect(processingRepositoryMock.updateOne).toHaveBeenCalledWith(
-      { id: processing.id },
+    expect(processingRepositoryMock.updateOneForWorker).toHaveBeenCalledWith(
+      {
+        id: processing.id,
+        worker_id: worker.id,
+        status: processing.status,
+      },
       expect.objectContaining({ status: PROCESSING_STATUS.SUCCEEDED }),
     );
   });
@@ -120,7 +128,9 @@ describe("Service: WorkerHandleProcessingSuccessService", () => {
     processingRepositoryMock.findOne
       .mockResolvedValueOnce(processing)
       .mockResolvedValueOnce(updatedProcessing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const response = await workerHandleProcessingSuccessService.execute({
       worker,
@@ -145,6 +155,28 @@ describe("Service: WorkerHandleProcessingSuccessService", () => {
         key: "@worker_handle_processing_success_service/PROCESSING_NOT_FOUND",
       }),
     );
+  });
+
+  it("should throw as not found when the processing runs on another worker, and leave it unchanged", async () => {
+    const worker = workerFactory.build();
+
+    const processing = processingFactory.build({
+      worker_id: workerFactory.build().id,
+    });
+
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+
+    await expect(() =>
+      workerHandleProcessingSuccessService.execute({
+        worker,
+        processing_id: processing.id,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_handle_processing_success_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+    expect(processingRepositoryMock.updateOneForWorker).not.toHaveBeenCalled();
   });
 
   it("should throw if there are no output files", async () => {
@@ -203,7 +235,7 @@ describe("Service: WorkerHandleProcessingSuccessService", () => {
     );
 
     processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
       null as unknown as ReturnType<typeof processingFactory.build>,
     );
 

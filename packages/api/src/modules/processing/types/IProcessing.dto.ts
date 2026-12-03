@@ -46,6 +46,11 @@ export type IUpdateProcessingDTO = Partial<
   >
 >;
 
+export type IUpdateProcessingForWorkerFilterDTO = Pick<Processing, "id"> &
+  Partial<Pick<Processing, "status">> & {
+    worker_id: string;
+  };
+
 export type IFindProcessingDTO = Partial<
   Pick<Processing, "id" | "status" | "visibility" | ProcessingForeignKeys>
 > & {

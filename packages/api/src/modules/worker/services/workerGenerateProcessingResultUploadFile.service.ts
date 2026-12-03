@@ -11,6 +11,7 @@ import { IStorageProvider } from "@shared/container/providers/StorageProvider/mo
 
 // Util import
 import { isProcessingSucceededAndComplete } from "@modules/processing/utils/isProcessingSucceededAndComplete.util";
+import { isProcessingAvailableToWorker } from "../utils/isProcessingAvailableToWorker.util";
 
 // Enum import
 import { FILE_TYPE } from "@modules/file/types/fileType.enum";
@@ -56,7 +57,7 @@ class WorkerGenerateProcessingResultUploadFileService {
       id: processing_id,
     });
 
-    if (!processing)
+    if (!isProcessingAvailableToWorker(processing, worker))
       throw new AppError({
         key: "@worker_generate_processing_result_upload_file_service/PROCESSING_NOT_FOUND",
         message: "Processing not found.",
@@ -66,12 +67,6 @@ class WorkerGenerateProcessingResultUploadFileService {
       throw new AppError({
         key: "@worker_generate_processing_result_upload_file_service/PROCESSING_ALREADY_SUCCEEDED",
         message: "Processing already succeeded.",
-      });
-
-    if (processing.result_file?.id)
-      await this.storageProvider.removeFileByPath({
-        path: processing.result_file.provider_path,
-        language: DEFAULT_LANGUAGE,
       });
 
     const file = await this.storageProvider.generateUploadSignedUrl({
@@ -88,21 +83,40 @@ class WorkerGenerateProcessingResultUploadFileService {
       agentInfo: agent_info,
     });
 
-    const updatedProcessing = await this.processingRepository.updateOne(
-      { id: processing_id },
-      {
-        verified_at: new Date(),
-        started_at: processing.started_at || new Date(),
-        finished_at: null,
+    const updatedProcessing =
+      await this.processingRepository.updateOneForWorker(
+        { id: processing_id, worker_id: worker.id, status: processing.status },
+        {
+          verified_at: new Date(),
+          started_at: processing.started_at || new Date(),
+          finished_at: null,
 
-        worker_id: worker.id,
-        status: PROCESSING_STATUS.RUNNING,
+          worker_id: worker.id,
+          status: PROCESSING_STATUS.RUNNING,
 
-        result_file_id: file.id,
-      },
-    );
+          result_file_id: file.id,
+        },
+      );
 
-    if (!updatedProcessing?.result_file)
+    if (!updatedProcessing) {
+      await this.storageProvider.removeFileByPath({
+        path: file.provider_path,
+        language: DEFAULT_LANGUAGE,
+      });
+
+      throw new AppError({
+        key: "@worker_generate_processing_result_upload_file_service/PROCESSING_UPDATE_FAILED",
+        message: "Processing update failed.",
+      });
+    }
+
+    if (processing.result_file?.id)
+      await this.storageProvider.removeFileByPath({
+        path: processing.result_file.provider_path,
+        language: DEFAULT_LANGUAGE,
+      });
+
+    if (!updatedProcessing.result_file)
       throw new AppError({
         key: "@worker_generate_processing_result_upload_file_service/PROCESSING_UPDATE_FAILED",
         message: "Processing update failed.",

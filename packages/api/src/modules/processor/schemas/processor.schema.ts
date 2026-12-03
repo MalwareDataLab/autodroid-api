@@ -6,6 +6,7 @@ import {
   IsEnum,
   IsNotEmpty,
   IsObject,
+  IsOptional,
   IsSemVer,
   IsString,
   ValidateNested,
@@ -54,16 +55,47 @@ class ProcessorConfigurationParameterSchema implements ProcessorParameter {
   type: PROCESSOR_PARAMETER_TYPE;
 
   @IsBoolean()
-  @Field({ description: "Whether a run must give the parameter." })
+  @Field({
+    description:
+      "Whether a run must have a value for the parameter: the given one or, when left out, its default value.",
+  })
   is_required: boolean;
 
   @ValidString({ nullable: "allowNull" })
   @Field(() => String, {
     nullable: true,
     description:
-      "Value used when a run leaves the parameter out; null when there is none.",
+      "Value the web app fills in for a new run, also used when a run leaves a required parameter out; null when there is none. An optional parameter left out is not sent, so the processor uses its own default.",
   })
   default_value: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Field(() => [String], {
+    nullable: true,
+    description:
+      "The values a SELECT or MULTI_SELECT parameter accepts; null for every other type.",
+  })
+  options?: string[] | null;
+
+  @IsOptional()
+  @IsString()
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Text a BOOLEAN parameter sends when true; null sends "true". Leave it out for every other type.',
+  })
+  true_value?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Text a BOOLEAN parameter sends when false; null sends "false", and an empty text sends the argument with an empty value. Leave it out for every other type.',
+  })
+  false_value?: string | null;
 }
 
 @InputType()

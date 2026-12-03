@@ -1,4 +1,8 @@
-import { Bucket, Storage } from "@google-cloud/storage";
+import {
+  Bucket,
+  File as GoogleCloudFile,
+  Storage,
+} from "@google-cloud/storage";
 import { addDays, addMilliseconds, isAfter, isBefore } from "date-fns";
 import { inject, injectable } from "tsyringe";
 
@@ -309,6 +313,22 @@ class GoogleStorageProvider implements IStorageProvider {
     }
   }
 
+  private async isUploadAsDeclared({
+    cloudFile,
+    file,
+  }: {
+    cloudFile: GoogleCloudFile;
+    file: File;
+  }): Promise<boolean> {
+    if (!file.upload_url) return true;
+
+    const [metadata] = await cloudFile.getMetadata();
+
+    return (
+      Number(metadata.size) === file.size && metadata.md5Hash === file.md5_hash
+    );
+  }
+
   public async refreshFile(params: IRefreshFileDTO): Promise<File> {
     const { file, customPublicUrlExpirationDate, language } = params;
     const { bucket, t } = await this.getProvider({
@@ -375,7 +395,13 @@ class GoogleStorageProvider implements IStorageProvider {
 
       const [exists] = await cloudFile.exists();
 
-      if (!exists) {
+      const hasDeclaredUpload =
+        exists && (await this.isUploadAsDeclared({ cloudFile, file }));
+
+      if (exists && !hasDeclaredUpload)
+        await cloudFile.delete({ ignoreNotFound: true });
+
+      if (!hasDeclaredUpload) {
         const isUploadProcessOpen =
           !!file.upload_url &&
           !!file.upload_url_expires_at &&
