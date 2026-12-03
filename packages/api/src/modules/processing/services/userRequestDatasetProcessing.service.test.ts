@@ -7,6 +7,7 @@ import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJo
 // Enum import
 import { DATASET_VISIBILITY } from "@modules/dataset/types/datasetVisibility.enum";
 import { FILE_PROVIDER_STATUS } from "@modules/file/types/fileProviderStatus.enum";
+import { PROCESSING_STATUS } from "@modules/processing/types/processingStatus.enum";
 import { PROCESSOR_PARAMETER_TYPE } from "@modules/processor/types/processorParameterType.enum";
 import { PROCESSOR_VISIBILITY } from "@modules/processor/types/processorVisibility.enum";
 
@@ -64,7 +65,7 @@ describe("Service: UserRequestDatasetProcessingService", () => {
   };
 
   beforeEach(context => {
-    jobProviderAdd = vi.fn();
+    jobProviderAdd = vi.fn().mockResolvedValue(undefined);
     context.container.registerInstance<IJobProvider>("JobProvider", {
       initialization: Promise.resolve(),
       add: jobProviderAdd,
@@ -110,6 +111,68 @@ describe("Service: UserRequestDatasetProcessingService", () => {
     await expect(
       processingRepository.findOne({ id: response.id }),
     ).resolves.toMatchObject({ id: response.id });
+  });
+
+  it("should store the default value of a required parameter the request leaves out", async () => {
+    const user = await userFactory.create();
+    const dataset = await seedAvailableDataset();
+    const processor = await processorFactory.create({
+      visibility: PROCESSOR_VISIBILITY.PUBLIC,
+      configuration: {
+        ...validConfiguration,
+        parameters: validConfiguration.parameters.map(parameter => ({
+          ...parameter,
+          is_required: true,
+          default_value: "gamma",
+        })),
+      },
+    });
+
+    const response = await userRequestDatasetProcessingService.execute({
+      user,
+      params: {
+        dataset_id: dataset.id,
+        processor_id: processor.id,
+        parameters: [],
+      } as unknown as RequestDatasetProcessingSchema,
+      language: "en",
+    });
+
+    const stored = await processingRepository.findOne({ id: response.id });
+    expect(stored?.configuration).toEqual(
+      validConfiguration.parameters.map(({ name }) => ({
+        key: name,
+        value: "gamma",
+      })),
+    );
+  });
+
+  it("should keep the new processing pending when its dispatch cannot be queued, so the periodic dispatch picks it up", async () => {
+    const user = await userFactory.create();
+    const dataset = await seedAvailableDataset();
+    const processor = await processorFactory.create({
+      visibility: PROCESSOR_VISIBILITY.PUBLIC,
+      configuration: validConfiguration,
+    });
+    jobProviderAdd.mockRejectedValueOnce(new Error("redis unavailable"));
+
+    const response = await userRequestDatasetProcessingService.execute({
+      user,
+      params: {
+        dataset_id: dataset.id,
+        processor_id: processor.id,
+        parameters: [{ name: "alpha", value: "beta" }],
+      } as unknown as RequestDatasetProcessingSchema,
+      language: "en",
+    });
+
+    await expect(
+      processingRepository.findOne({ id: response.id }),
+    ).resolves.toMatchObject({
+      id: response.id,
+      status: PROCESSING_STATUS.PENDING,
+      worker_id: null,
+    });
   });
 
   it("should throw when the dataset file is not available", async () => {

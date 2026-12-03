@@ -165,6 +165,298 @@ describe("E2E: AdminProcessorResolver", () => {
     });
   });
 
+  it("should create a processor with every parameter type and return their options", async context => {
+    const baseInput = makeProcessorInput();
+    const parameters = [
+      {
+        sequence: 1,
+        name: "learning_rate",
+        description: "Learning rate",
+        type: "FLOAT",
+        is_required: false,
+        default_value: "0.001",
+        options: null,
+      },
+      {
+        sequence: 2,
+        name: "use_gpu",
+        description: "Use the GPU",
+        type: "FLAG",
+        is_required: false,
+        default_value: null,
+        options: null,
+      },
+      {
+        sequence: 3,
+        name: "model_type",
+        description: "Generative model",
+        type: "SELECT",
+        is_required: false,
+        default_value: "adversarial",
+        options: ["adversarial", "smote"],
+      },
+      {
+        sequence: 4,
+        name: "classifier",
+        description: "Classifiers",
+        type: "MULTI_SELECT",
+        is_required: true,
+        default_value: "RandomForest,KNN",
+        options: ["RandomForest", "KNN", "DecisionTree"],
+      },
+      {
+        sequence: 5,
+        name: "save_data",
+        description: "Save the generated data",
+        type: "BOOLEAN",
+        is_required: false,
+        default_value: "false",
+        options: null,
+        true_value: "True",
+        false_value: "",
+      },
+      {
+        sequence: 6,
+        name: "dense_layer_sizes_g",
+        description: "Generator dense layer sizes",
+        type: "INTEGER_LIST",
+        is_required: false,
+        default_value: "512,256,256",
+        options: null,
+      },
+    ].map(parameter => ({
+      true_value: null,
+      false_value: null,
+      ...parameter,
+    }));
+    const data = {
+      ...baseInput,
+      configuration: { ...baseInput.configuration, parameters },
+    };
+
+    const response = await context
+      .adminAuthorized(context.request.post("/graphql"))
+      .send({
+        query: gql`
+          mutation AdminProcessorCreate($data: ProcessorSchema!) {
+            adminProcessorCreate(data: $data) {
+              configuration {
+                parameters {
+                  sequence
+                  name
+                  description
+                  type
+                  is_required
+                  default_value
+                  options
+                  true_value
+                  false_value
+                }
+              }
+            }
+          }
+        `,
+        variables: { data },
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.errors).toBeUndefined();
+    expect(
+      response.body.data.adminProcessorCreate.configuration.parameters,
+    ).toEqual(parameters);
+  });
+
+  it.for([
+    ["SELECT", null, null, "INVALID_PARAMETER_OPTIONS", "options"],
+    ["MULTI_SELECT", ["a,b"], null, "INVALID_PARAMETER_OPTIONS", "options"],
+    ["STRING", ["a"], null, "INVALID_PARAMETER_OPTIONS", "options"],
+    [
+      "SELECT",
+      ["a", "b"],
+      "c",
+      "INVALID_PARAMETER_DEFAULT_VALUE",
+      "default value",
+    ],
+    [
+      "MULTI_SELECT",
+      ["a", "b"],
+      "a,c",
+      "INVALID_PARAMETER_DEFAULT_VALUE",
+      "default value",
+    ],
+    [
+      "BOOLEAN",
+      null,
+      "True",
+      "INVALID_PARAMETER_DEFAULT_VALUE",
+      "default value",
+    ],
+  ] as const)(
+    "should fail creating a %s parameter with the options %j and the default value %j",
+    async ([type, options, defaultValue, errorKey, errorSubject], context) => {
+      const baseInput = makeProcessorInput();
+      const data = {
+        ...baseInput,
+        configuration: {
+          ...baseInput.configuration,
+          parameters: [
+            {
+              sequence: 1,
+              name: "field",
+              description: "A parameter",
+              type,
+              is_required: false,
+              default_value: defaultValue,
+              options,
+            },
+          ],
+        },
+      };
+
+      const response = await context
+        .adminAuthorized(context.request.post("/graphql"))
+        .send({
+          query: gql`
+            mutation AdminProcessorCreate($data: ProcessorSchema!) {
+              adminProcessorCreate(data: $data) {
+                id
+              }
+            }
+          `,
+          variables: { data },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          message: `Invalid ${errorSubject} for parameter field.`,
+          extensions: {
+            code: `@validate_processor_configuration_parameters/${errorKey}`,
+          },
+        }),
+      ]);
+      expect(response.body.data).toBeNull();
+    },
+  );
+
+  it.for([
+    ["BOOLEAN", "True", "True"],
+    ["BOOLEAN", "0", null],
+    ["STRING", "True", null],
+  ] as const)(
+    "should fail creating a %s parameter that sends %j for true and %j for false",
+    async ([type, trueValue, falseValue], context) => {
+      const baseInput = makeProcessorInput();
+      const data = {
+        ...baseInput,
+        configuration: {
+          ...baseInput.configuration,
+          parameters: [
+            {
+              sequence: 1,
+              name: "field",
+              description: "A parameter",
+              type,
+              is_required: false,
+              default_value: null,
+              options: null,
+              true_value: trueValue,
+              false_value: falseValue,
+            },
+          ],
+        },
+      };
+
+      const response = await context
+        .adminAuthorized(context.request.post("/graphql"))
+        .send({
+          query: gql`
+            mutation AdminProcessorCreate($data: ProcessorSchema!) {
+              adminProcessorCreate(data: $data) {
+                id
+              }
+            }
+          `,
+          variables: { data },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          message: "Invalid true or false text for parameter field.",
+          extensions: {
+            code: "@validate_processor_configuration_parameters/INVALID_PARAMETER_BOOLEAN_VALUES",
+          },
+        }),
+      ]);
+      expect(response.body.data).toBeNull();
+    },
+  );
+
+  it("should fail creating a required FLAG parameter", async context => {
+    const baseInput = makeProcessorInput();
+    const data = {
+      ...baseInput,
+      configuration: {
+        ...baseInput.configuration,
+        parameters: [
+          {
+            sequence: 1,
+            name: "use_gpu",
+            description: "Use the GPU",
+            type: "FLAG",
+            is_required: true,
+            default_value: null,
+            options: null,
+          },
+        ],
+      },
+    };
+
+    const response = await context
+      .adminAuthorized(context.request.post("/graphql"))
+      .send({
+        query: gql`
+          mutation AdminProcessorCreate($data: ProcessorSchema!) {
+            adminProcessorCreate(data: $data) {
+              id
+            }
+          }
+        `,
+        variables: { data },
+      });
+
+    expect(response.body.errors).toEqual([
+      expect.objectContaining({
+        message: "Parameter use_gpu is a FLAG and cannot be required.",
+        extensions: {
+          code: "@validate_processor_configuration_parameters/REQUIRED_FLAG_PARAMETER",
+        },
+      }),
+    ]);
+    expect(response.body.data).toBeNull();
+  });
+
+  it("should fail creating a processor for a non-admin", async context => {
+    const response = await context
+      .userAuthorized(context.request.post("/graphql"))
+      .send({
+        query: gql`
+          mutation AdminProcessorCreate($data: ProcessorSchema!) {
+            adminProcessorCreate(data: $data) {
+              id
+            }
+          }
+        `,
+        variables: { data: makeProcessorInput() },
+      });
+
+    expect(response.body.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ extensions: { code: "FORBIDDEN" } }),
+      ]),
+    );
+    expect(response.body.data).toBeNull();
+  });
+
   it("should fail creating a processor that already exists", async context => {
     const existing = await processorFactory.create();
     const data = { ...makeProcessorInput(), image_tag: existing.image_tag };

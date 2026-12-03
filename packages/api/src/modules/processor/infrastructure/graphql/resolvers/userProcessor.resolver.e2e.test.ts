@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { gql } from "@/test/utils/gql.util";
 
 // Enum import
+import { PROCESSOR_PARAMETER_TYPE } from "@modules/processor/types/processorParameterType.enum";
 import { PROCESSOR_VISIBILITY } from "@modules/processor/types/processorVisibility.enum";
 
 // Factory import
@@ -99,6 +100,74 @@ describe("E2E: UserProcessorResolver", () => {
       id: processor.id,
       visibility: PROCESSOR_VISIBILITY.PUBLIC,
     });
+  });
+
+  it("should show the type and options of each processor parameter, with null options for a parameter saved without them", async context => {
+    const user = await userFactory.create({ email: context.userSession.email });
+    const baseProcessor = processorFactory.build();
+    const processor = await processorFactory.create({
+      user_id: user.id,
+      visibility: PROCESSOR_VISIBILITY.PUBLIC,
+      configuration: {
+        ...baseProcessor.configuration,
+        parameters: [
+          {
+            sequence: 1,
+            name: "classifier",
+            description: "Classifiers",
+            type: PROCESSOR_PARAMETER_TYPE.MULTI_SELECT,
+            is_required: false,
+            default_value: "RandomForest",
+            options: ["RandomForest", "KNN"],
+          },
+          {
+            sequence: 2,
+            name: "epochs",
+            description: "Training epochs",
+            type: PROCESSOR_PARAMETER_TYPE.INTEGER,
+            is_required: true,
+            default_value: null,
+          },
+        ],
+      },
+    });
+
+    const response = await context
+      .userAuthorized(context.request.post("/graphql"))
+      .send({
+        query: gql`
+          query UserProcessor($processor_id: String!) {
+            userProcessor(processor_id: $processor_id) {
+              configuration {
+                parameters {
+                  name
+                  type
+                  default_value
+                  options
+                }
+              }
+            }
+          }
+        `,
+        variables: { processor_id: processor.id },
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.errors).toBeUndefined();
+    expect(response.body.data.userProcessor.configuration.parameters).toEqual([
+      {
+        name: "classifier",
+        type: "MULTI_SELECT",
+        default_value: "RandomForest",
+        options: ["RandomForest", "KNN"],
+      },
+      {
+        name: "epochs",
+        type: "INTEGER",
+        default_value: null,
+        options: null,
+      },
+    ]);
   });
 
   it("should return an error showing a processor that was not found", async context => {

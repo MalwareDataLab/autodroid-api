@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, Mocked, vi } from "vitest";
 // Provider import
 import { IStorageProvider } from "@shared/container/providers/StorageProvider/models/IStorage.provider";
 
+// Constant import
+import { DATASET_MAX_FILE_SIZE } from "../constants/datasetMaxFileSize.constant";
+
 // Enum import
 import { MIME_TYPE } from "@modules/file/types/mimeType.enum";
 import { STORAGE_PROVIDER } from "@modules/file/types/storageProvider.enum";
@@ -174,6 +177,21 @@ describe("Service: UserDatasetCreateService", () => {
     ).rejects.toThrowError(
       expect.objectContaining({
         key: "@user_dataset_create_service/MIME_TYPE_NOT_ACCEPTED_BY_ANY_PROCESSOR",
+      }),
+    );
+  });
+
+  it("should throw if the file is larger than the dataset size limit", async () => {
+    await expect(() =>
+      userDatasetCreateService.execute({
+        data: buildData({ size: DATASET_MAX_FILE_SIZE + 1 }),
+        user: userFactory.build(),
+        language: "en",
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@user_dataset_create_service/FILE_TOO_LARGE",
+        message: "The file is larger than the 500 MB limit.",
       }),
     );
   });

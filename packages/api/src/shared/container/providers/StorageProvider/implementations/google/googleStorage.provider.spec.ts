@@ -29,6 +29,7 @@ const { StorageMock, storageInstanceMock, bucketMock, fileMock } = vi.hoisted(
   () => {
     const fileMockValue = {
       exists: vi.fn(),
+      getMetadata: vi.fn(),
       getSignedUrl: vi.fn(),
       delete: vi.fn(),
     };
@@ -661,6 +662,103 @@ describe("Provider: GoogleStorageProvider", () => {
           provider_status: FILE_PROVIDER_STATUS.READY,
         }),
       );
+    });
+
+    describe("when the file is waiting for its upload", () => {
+      const declaredUpload = { size: 14, md5_hash: "tj5E8nSAXRvRxYGgzKjvCw==" };
+
+      const buildUploadingFile = (overrides: Partial<File> = {}) =>
+        buildFile({
+          ...declaredUpload,
+          upload_url: "https://upload.url",
+          upload_url_expires_at: addDays(new Date(), 1),
+          ...overrides,
+        });
+
+      it("should publish the upload when its size and MD5 match what was declared", async () => {
+        const provider = await buildProvider();
+        const file = buildUploadingFile();
+        fileMock.exists.mockResolvedValue([true]);
+        fileMock.getMetadata.mockResolvedValue([
+          { size: "14", md5Hash: declaredUpload.md5_hash },
+        ]);
+        fileMock.getSignedUrl.mockResolvedValue(["https://read.url"]);
+        fileRepositoryMock.updateOne.mockResolvedValue(file);
+
+        await provider.refreshFile({ file, language: "en" });
+
+        expect(fileMock.delete).not.toHaveBeenCalled();
+        expect(fileRepositoryMock.updateOne).toHaveBeenCalledWith(
+          { id: file.id },
+          expect.objectContaining({
+            upload_url: null,
+            public_url: "https://read.url",
+            provider_status: FILE_PROVIDER_STATUS.READY,
+          }),
+        );
+      });
+
+      it.for([
+        {
+          mismatch: "MD5",
+          metadata: { size: "14", md5Hash: "AAAAAAAAAAAAAAAAAAAAAA==" },
+        },
+        {
+          mismatch: "size",
+          metadata: { size: "15", md5Hash: declaredUpload.md5_hash },
+        },
+        {
+          mismatch: "missing MD5",
+          metadata: { size: "14" },
+        },
+      ])(
+        "should delete an upload whose $mismatch differs from what was declared and keep the file waiting for a new upload",
+        async ({ metadata }) => {
+          const provider = await buildProvider();
+          const file = buildUploadingFile();
+          fileMock.exists.mockResolvedValue([true]);
+          fileMock.getMetadata.mockResolvedValue([metadata]);
+          fileRepositoryMock.updateOne.mockResolvedValue(file);
+
+          await provider.refreshFile({ file, language: "en" });
+
+          expect(fileMock.delete).toHaveBeenCalledWith({
+            ignoreNotFound: true,
+          });
+          expect(fileMock.getSignedUrl).not.toHaveBeenCalled();
+          expect(fileRepositoryMock.updateOne).toHaveBeenCalledWith(
+            { id: file.id },
+            expect.objectContaining({
+              public_url: null,
+              public_url_expires_at: null,
+              provider_status: FILE_PROVIDER_STATUS.PENDING,
+            }),
+          );
+        },
+      );
+
+      it("should delete a mismatched upload and mark the file not found once its upload window closed", async () => {
+        const provider = await buildProvider();
+        const file = buildUploadingFile({
+          upload_url_expires_at: addDays(new Date(), -1),
+        });
+        fileMock.exists.mockResolvedValue([true]);
+        fileMock.getMetadata.mockResolvedValue([
+          { size: "999", md5Hash: declaredUpload.md5_hash },
+        ]);
+        fileRepositoryMock.updateOne.mockResolvedValue(file);
+
+        await provider.refreshFile({ file, language: "en" });
+
+        expect(fileMock.delete).toHaveBeenCalledWith({ ignoreNotFound: true });
+        expect(fileRepositoryMock.updateOne).toHaveBeenCalledWith(
+          { id: file.id },
+          expect.objectContaining({
+            public_url: null,
+            provider_status: FILE_PROVIDER_STATUS.NOT_FOUND,
+          }),
+        );
+      });
     });
 
     it("should generate a public read url with a custom expiration", async () => {

@@ -91,6 +91,73 @@ const CAPTURE_METRICS_UPLOAD_MUTATION = gql`
 `;
 
 describe("E2E: WorkerProcessingFileResolver", () => {
+  it.for([
+    {
+      operation: "workerProcessingGenerateResultFileUpload",
+      query: GENERATE_RESULT_UPLOAD_MUTATION,
+      withData: true,
+      code: "@worker_generate_processing_result_upload_file_service/PROCESSING_NOT_FOUND",
+    },
+    {
+      operation: "workerProcessingCaptureResultFileUpload",
+      query: CAPTURE_RESULT_UPLOAD_MUTATION,
+      withData: false,
+      code: "@worker_handle_processing_result_upload_file_service/PROCESSING_NOT_FOUND",
+    },
+    {
+      operation: "workerProcessingGenerateMetricsFileUpload",
+      query: GENERATE_METRICS_UPLOAD_MUTATION,
+      withData: true,
+      code: "@worker_generate_processing_metrics_upload_file_service/PROCESSING_NOT_FOUND",
+    },
+    {
+      operation: "workerProcessingCaptureMetricsFileUpload",
+      query: CAPTURE_METRICS_UPLOAD_MUTATION,
+      withData: false,
+      code: "@worker_handle_processing_metrics_upload_file_service/PROCESSING_NOT_FOUND",
+    },
+  ])(
+    "should not let a worker run $operation on a processing another worker runs, and leave it untouched",
+    async ({ query, withData, code }, context) => {
+      const { worker: runningWorker } = await createAuthorizedWorker();
+      const { accessToken: otherWorkerAccessToken } =
+        await createAuthorizedWorker();
+      const resultFile = await readyUploadedFile();
+      const metricsFile = await readyUploadedFile();
+      const processing = await processingFactory.create({
+        worker_id: runningWorker.id,
+        status: PROCESSING_STATUS.RUNNING,
+        result_file_id: resultFile.id,
+        metrics_file_id: metricsFile.id,
+      });
+
+      const response = await context.request
+        .post("/graphql")
+        .set("Authorization", `Bearer ${otherWorkerAccessToken}`)
+        .send({
+          query,
+          variables: {
+            processing_id: processing.id,
+            ...(withData ? { data: uploadData() } : {}),
+          },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ extensions: { code } }),
+      ]);
+      const storedProcessing =
+        await context.repositories.ProcessingRepository.findOne({
+          id: processing.id,
+        });
+      expect(storedProcessing).toMatchObject({
+        worker_id: runningWorker.id,
+        status: PROCESSING_STATUS.RUNNING,
+        result_file_id: resultFile.id,
+        metrics_file_id: metricsFile.id,
+      });
+    },
+  );
+
   it("should fail generating a result upload for a processing not found", async context => {
     const { accessToken } = await createAuthorizedWorker();
 
@@ -163,9 +230,10 @@ describe("E2E: WorkerProcessingFileResolver", () => {
   });
 
   it("should capture an uploaded result file", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const resultFile = await readyUploadedFile();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       result_file_id: resultFile.id,
     });
@@ -185,8 +253,9 @@ describe("E2E: WorkerProcessingFileResolver", () => {
   });
 
   it("should fail capturing a result file when not present", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
     });
     await context.repositories.ProcessingRepository.updateOne(
@@ -214,9 +283,10 @@ describe("E2E: WorkerProcessingFileResolver", () => {
   });
 
   it("should capture an uploaded metrics file", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const metricsFile = await readyUploadedFile();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       metrics_file_id: metricsFile.id,
     });
@@ -236,8 +306,9 @@ describe("E2E: WorkerProcessingFileResolver", () => {
   });
 
   it("should fail capturing a metrics file when not present", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
     });
     await context.repositories.ProcessingRepository.updateOne(
@@ -271,6 +342,7 @@ describe("E2E: WorkerProcessingFileResolver", () => {
     });
     await putStorageEmulatorObject(previousFile.provider_path);
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       result_file_id: previousFile.id,
     });
@@ -344,6 +416,7 @@ describe("E2E: WorkerProcessingFileResolver", () => {
     });
     await putStorageEmulatorObject(previousFile.provider_path);
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       metrics_file_id: previousFile.id,
     });

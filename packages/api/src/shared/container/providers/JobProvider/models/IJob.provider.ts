@@ -18,7 +18,7 @@ export interface IJobProvider {
     name: T,
     data: JobType<T>,
     options?: IJobOptionsDTO,
-  ): void;
+  ): Promise<void>;
 
   close(): Promise<void>;
 }

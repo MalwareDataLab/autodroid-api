@@ -105,9 +105,68 @@ describe("E2E: WorkerProcessingResolver", () => {
     expect(response.body.data).toBeNull();
   });
 
+  it.for([
+    {
+      operation: "workerProcessing",
+      query: WORKER_PROCESSING_QUERY,
+      code: "@worker_processing_show_service/PROCESSING_NOT_FOUND",
+    },
+    {
+      operation: "workerProcessingRegisterProgress",
+      query: REGISTER_PROGRESS_MUTATION,
+      code: "@worker_handle_processing_progress_service/PROCESSING_NOT_FOUND",
+    },
+    {
+      operation: "workerProcessingRegisterSuccess",
+      query: REGISTER_SUCCESS_MUTATION,
+      code: "@worker_handle_processing_success_service/PROCESSING_NOT_FOUND",
+    },
+    {
+      operation: "workerProcessingRegisterFailure",
+      query: REGISTER_FAILURE_MUTATION,
+      code: "@worker_handle_processing_failure_service/PROCESSING_NOT_FOUND",
+    },
+  ])(
+    "should not let a worker run $operation on a processing another worker runs, and leave it untouched",
+    async ({ query, code }, context) => {
+      const { worker: runningWorker } = await createAuthorizedWorker();
+      const { accessToken: otherWorkerAccessToken } =
+        await createAuthorizedWorker();
+      const resultFile = await readyPublicFile();
+      const metricsFile = await readyPublicFile();
+      const processing = await processingFactory.create({
+        worker_id: runningWorker.id,
+        status: PROCESSING_STATUS.RUNNING,
+        result_file_id: resultFile.id,
+        metrics_file_id: metricsFile.id,
+      });
+
+      const response = await context.request
+        .post("/graphql")
+        .set("Authorization", `Bearer ${otherWorkerAccessToken}`)
+        .send({ query, variables: { processing_id: processing.id } });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ extensions: { code } }),
+      ]);
+      expect(response.body.data).toBeNull();
+      const storedProcessing =
+        await context.repositories.ProcessingRepository.findOne({
+          id: processing.id,
+        });
+      expect(storedProcessing).toMatchObject({
+        worker_id: runningWorker.id,
+        status: PROCESSING_STATUS.RUNNING,
+        finished_at: null,
+        message: processing.message,
+      });
+    },
+  );
+
   it("should show a processing to the worker", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.PENDING,
       visibility: PROCESSING_VISIBILITY.PRIVATE,
     });
@@ -129,6 +188,7 @@ describe("E2E: WorkerProcessingResolver", () => {
   it("should register processing progress", async context => {
     const { accessToken, worker } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.PENDING,
     });
 
@@ -151,10 +211,11 @@ describe("E2E: WorkerProcessingResolver", () => {
   });
 
   it("should register processing success", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const resultFile = await readyPublicFile();
     const metricsFile = await readyPublicFile();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       result_file_id: resultFile.id,
       metrics_file_id: metricsFile.id,
@@ -178,8 +239,9 @@ describe("E2E: WorkerProcessingResolver", () => {
   });
 
   it("should fail registering success without output files", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
     });
     await context.repositories.ProcessingRepository.updateOne(
@@ -209,6 +271,7 @@ describe("E2E: WorkerProcessingResolver", () => {
   it("should register processing failure", async context => {
     const { accessToken, worker } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
     });
 
@@ -231,10 +294,11 @@ describe("E2E: WorkerProcessingResolver", () => {
   });
 
   it("should fail registering failure when the processing already succeeded", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const resultFile = await readyPublicFile();
     const metricsFile = await readyPublicFile();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.SUCCEEDED,
       result_file_id: resultFile.id,
       metrics_file_id: metricsFile.id,

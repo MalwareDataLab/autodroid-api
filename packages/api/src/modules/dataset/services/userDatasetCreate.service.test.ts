@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Provider import
 import { IStorageProvider } from "@shared/container/providers/StorageProvider/models/IStorage.provider";
 
+// Constant import
+import { DATASET_MAX_FILE_SIZE } from "../constants/datasetMaxFileSize.constant";
+
 // Enum import
 import { FILE_TYPE } from "@modules/file/types/fileType.enum";
 import { MIME_TYPE } from "@modules/file/types/mimeType.enum";
@@ -131,6 +134,49 @@ describe("Service: UserDatasetCreateService", () => {
         key: "@user_dataset_create_service/TAGS_NOT_PROVIDED",
       }),
     );
+  });
+
+  it("should accept a dataset exactly at the size limit", async () => {
+    const user = await userFactory.create();
+    await processorFactory.create({ allowed_mime_types: MIME_TYPE.CSV });
+    const file = await fileFactory.create({ type: FILE_TYPE.DATASET });
+    const generateUploadSignedUrl = vi
+      .spyOn(storageProvider, "generateUploadSignedUrl")
+      .mockResolvedValueOnce(file);
+
+    const response = await userDatasetCreateService.execute({
+      data: buildData({ size: DATASET_MAX_FILE_SIZE }),
+      user,
+      language: "en",
+    });
+
+    expect(response.file_id).toBe(file.id);
+    expect(generateUploadSignedUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ size: DATASET_MAX_FILE_SIZE }),
+    );
+  });
+
+  it("should reject a dataset one byte over the size limit before asking for an upload url", async () => {
+    const user = await userFactory.create();
+    await processorFactory.create({ allowed_mime_types: MIME_TYPE.CSV });
+    const generateUploadSignedUrl = vi.spyOn(
+      storageProvider,
+      "generateUploadSignedUrl",
+    );
+
+    await expect(() =>
+      userDatasetCreateService.execute({
+        data: buildData({ size: DATASET_MAX_FILE_SIZE + 1 }),
+        user,
+        language: "en",
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@user_dataset_create_service/FILE_TOO_LARGE",
+      }),
+    );
+    expect(generateUploadSignedUrl).not.toHaveBeenCalled();
+    expect(await datasetRepository.findMany({ user_id: user.id })).toEqual([]);
   });
 
   it("should throw if the mime type is not accepted by any processor", async () => {

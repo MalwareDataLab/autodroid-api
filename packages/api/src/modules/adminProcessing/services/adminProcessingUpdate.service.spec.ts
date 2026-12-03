@@ -31,6 +31,8 @@ describe("Service: AdminProcessingUpdateService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     adminProcessingUpdateService = new AdminProcessingUpdateService(

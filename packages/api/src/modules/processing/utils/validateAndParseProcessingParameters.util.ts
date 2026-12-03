@@ -1,5 +1,3 @@
-import { isInt } from "validator";
-
 // i18n import
 import { TFunction } from "@shared/i18n";
 
@@ -20,29 +18,97 @@ interface IValidateAndParseProcessingParametersDTO {
   parameters: RequestDatasetProcessingParameterSchema[];
   processor: Processor;
   t: TFunction;
+  shouldUseRequiredDefaults?: boolean;
 }
+
+const MULTI_SELECT_VALUE_SEPARATOR = ",";
+
+const splitValueList = (value: string) =>
+  value.split(MULTI_SELECT_VALUE_SEPARATOR).map(item => item.trim());
+
+const joinValueList = (value: string) =>
+  splitValueList(value).join(MULTI_SELECT_VALUE_SEPARATOR);
+
+const TRUE_SPELLINGS = ["true", "t", "yes", "y", "on", "1"];
+const FALSE_SPELLINGS = ["false", "f", "no", "n", "off", "0"];
+
+const BOOLEAN_TEXT_BY_SPELLING = new Map<string, string>([
+  ...TRUE_SPELLINGS.map(spelling => [spelling, "true"] as const),
+  ...FALSE_SPELLINGS.map(spelling => [spelling, "false"] as const),
+]);
+
+const parseBooleanText = (value: string) =>
+  BOOLEAN_TEXT_BY_SPELLING.get(value.toLowerCase());
+
+const isBooleanText = (value: string) => parseBooleanText(value) !== undefined;
+
+const toBooleanText = (value: string) => String(parseBooleanText(value));
+
+const INTEGER_PATTERN = /^-?\d+$/;
+
+const FLOAT_PATTERN = /^-?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/;
+
+const NEGATIVE_NUMBER_ARGUMENT_PATTERN = /^-(\d+|\d*\.\d+)$/;
+
+const isValueListOf =
+  (isItemValid: (item: string) => boolean) => (value: string) =>
+    splitValueList(value).every(
+      item =>
+        item.length > 0 &&
+        isItemValid(item) &&
+        (!item.startsWith("-") || NEGATIVE_NUMBER_ARGUMENT_PATTERN.test(item)),
+    );
 
 const processingParameterValidatorMap: Record<
   PROCESSOR_PARAMETER_TYPE,
-  (value: string) => boolean
+  (value: string, options: string[]) => boolean
 > = {
   [PROCESSOR_PARAMETER_TYPE.STRING]: (value: string) =>
     typeof value === "string" && value.trim().length > 0,
-  [PROCESSOR_PARAMETER_TYPE.BOOLEAN]: (value: string) =>
-    value === "true" || value === "false",
-  [PROCESSOR_PARAMETER_TYPE.INTEGER]: (value: string) => isInt(value),
+  [PROCESSOR_PARAMETER_TYPE.INTEGER]: (value: string) =>
+    INTEGER_PATTERN.test(value),
+  [PROCESSOR_PARAMETER_TYPE.FLOAT]: (value: string) =>
+    FLOAT_PATTERN.test(value),
+  [PROCESSOR_PARAMETER_TYPE.BOOLEAN]: isBooleanText,
+  [PROCESSOR_PARAMETER_TYPE.FLAG]: isBooleanText,
+  [PROCESSOR_PARAMETER_TYPE.SELECT]: (value: string, options: string[]) =>
+    options.includes(value),
+  [PROCESSOR_PARAMETER_TYPE.MULTI_SELECT]: (
+    value: string,
+    options: string[],
+  ) => {
+    const items = splitValueList(value);
+    return (
+      items.every(item => options.includes(item)) &&
+      new Set(items).size === items.length
+    );
+  },
+  [PROCESSOR_PARAMETER_TYPE.INTEGER_LIST]: isValueListOf(item =>
+    INTEGER_PATTERN.test(item),
+  ),
+  [PROCESSOR_PARAMETER_TYPE.FLOAT_LIST]: isValueListOf(item =>
+    FLOAT_PATTERN.test(item),
+  ),
+  [PROCESSOR_PARAMETER_TYPE.STRING_LIST]: isValueListOf(() => true),
 };
 
 const processingParameterTypeMap = {
   [PROCESSOR_PARAMETER_TYPE.STRING]: (value: string) => value,
-  [PROCESSOR_PARAMETER_TYPE.BOOLEAN]: (value: string) => value === "true",
-  [PROCESSOR_PARAMETER_TYPE.INTEGER]: (value: string) => Number(value),
-} satisfies Record<PROCESSOR_PARAMETER_TYPE, (value: string) => any>;
+  [PROCESSOR_PARAMETER_TYPE.INTEGER]: (value: string) => value,
+  [PROCESSOR_PARAMETER_TYPE.FLOAT]: (value: string) => value,
+  [PROCESSOR_PARAMETER_TYPE.BOOLEAN]: toBooleanText,
+  [PROCESSOR_PARAMETER_TYPE.FLAG]: toBooleanText,
+  [PROCESSOR_PARAMETER_TYPE.SELECT]: (value: string) => value,
+  [PROCESSOR_PARAMETER_TYPE.MULTI_SELECT]: joinValueList,
+  [PROCESSOR_PARAMETER_TYPE.INTEGER_LIST]: joinValueList,
+  [PROCESSOR_PARAMETER_TYPE.FLOAT_LIST]: joinValueList,
+  [PROCESSOR_PARAMETER_TYPE.STRING_LIST]: joinValueList,
+} satisfies Record<PROCESSOR_PARAMETER_TYPE, (value: string) => string>;
 
 const validateAndParseProcessingParameters = (
   params: IValidateAndParseProcessingParametersDTO,
 ): ProcessingParameter[] => {
-  const { parameters, processor, t } = params;
+  const { parameters, processor, t, shouldUseRequiredDefaults } = params;
 
   const unknownParameters = parameters.filter(
     parameter =>
@@ -71,53 +137,61 @@ const validateAndParseProcessingParameters = (
       ),
     });
 
-  const result = processor.configuration.parameters
+  return [...processor.configuration.parameters]
     .sort((a, b) => a.sequence - b.sequence)
-    .map(parameter => {
-      const providedParameter = parameters.find(p => p.name === parameter.name);
-
-      if (parameter.is_required && !providedParameter?.value)
-        throw new AppError({
-          key: "@validate_processor_configuration_parameters/MISSING_PARAMETER",
+    .flatMap(parameter => {
+      const defaultValue =
+        shouldUseRequiredDefaults && parameter.is_required
+          ? parameter.default_value
+          : null;
+      const givenValue = parameters.find(p => p.name === parameter.name)?.value;
+      const buildInvalidParameterError = () =>
+        new AppError({
+          key: "@validate_processor_configuration_parameters/INVALID_PARAMETER",
           message: t(
-            "@validate_processor_configuration_parameters/MISSING_PARAMETER",
-            "Missing required parameter {{ parameter }}.",
+            "@validate_processor_configuration_parameters/INVALID_PARAMETER",
+            "Invalid value for parameter {{ parameter }}.",
             { parameter: parameter.name },
           ),
         });
 
-      const isValid = processingParameterValidatorMap[parameter.type];
-      const parser = processingParameterTypeMap[parameter.type];
+      if (givenValue != null && typeof givenValue !== "string")
+        throw buildInvalidParameterError();
 
-      if (providedParameter) {
-        if (!isValid(providedParameter.value))
+      const providedValue =
+        (givenValue ?? "").trim() || (defaultValue ?? "").trim();
+
+      if (!providedValue) {
+        if (parameter.is_required)
           throw new AppError({
-            key: "@validate_processor_configuration_parameters/INVALID_PARAMETER",
+            key: "@validate_processor_configuration_parameters/MISSING_PARAMETER",
             message: t(
-              "@validate_processor_configuration_parameters/INVALID_PARAMETER",
-              "Invalid value for parameter {{ parameter }}.",
+              "@validate_processor_configuration_parameters/MISSING_PARAMETER",
+              "Missing required parameter {{ parameter }}.",
               { parameter: parameter.name },
             ),
           });
 
-        return {
-          key: parameter.name,
-          value: String(parser(String(providedParameter.value).trim())),
-        };
+        return [];
       }
 
-      return {
-        key: parameter.name,
-        value: null,
-      };
-    })
-    .filter(parameter => parameter.value !== null);
+      const isValid = processingParameterValidatorMap[parameter.type];
+      if (!isValid(providedValue, parameter.options ?? []))
+        throw buildInvalidParameterError();
 
-  return result;
+      return [
+        {
+          key: parameter.name,
+          value: processingParameterTypeMap[parameter.type](providedValue),
+        },
+      ];
+    });
 };
 
 export {
   validateAndParseProcessingParameters,
+  parseBooleanText,
   processingParameterValidatorMap,
   processingParameterTypeMap,
+  MULTI_SELECT_VALUE_SEPARATOR,
 };

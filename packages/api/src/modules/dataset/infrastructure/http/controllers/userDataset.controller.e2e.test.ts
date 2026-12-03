@@ -10,6 +10,9 @@ import {
   putStorageEmulatorObject,
 } from "@/test/utils/storageEmulator.util";
 
+// Constant import
+import { DATASET_MAX_FILE_SIZE } from "@modules/dataset/constants/datasetMaxFileSize.constant";
+
 // Enum import
 import { DATASET_VISIBILITY } from "@modules/dataset/types/datasetVisibility.enum";
 import { FILE_PROVIDER_STATUS } from "@modules/file/types/fileProviderStatus.enum";
@@ -55,6 +58,29 @@ describe("E2E: UserDatasetController", () => {
     expect(response.body).toMatchObject({
       code: "@user_dataset_create_service/MIME_TYPE_NOT_ACCEPTED_BY_ANY_PROCESSOR",
     });
+  });
+
+  it("should return an error creating a dataset one byte over the size limit, and create nothing", async context => {
+    await userFactory.create({ email: context.userSession.email });
+    await processorFactory.create({ allowed_mime_types: MIME_TYPE.CSV });
+
+    const response = await context
+      .userAuthorized(context.request.post("/dataset"))
+      .send({
+        filename: "samples.csv",
+        mime_type: MIME_TYPE.CSV,
+        size: DATASET_MAX_FILE_SIZE + 1,
+        md5_hash: md5(),
+      });
+    const datasets = await context
+      .userAuthorized(context.request.get("/dataset"))
+      .send();
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: "@user_dataset_create_service/FILE_TOO_LARGE",
+    });
+    expect(datasets.body.edges).toEqual([]);
   });
 
   it("should return an error when unauthorized", async context => {
@@ -311,6 +337,71 @@ describe("E2E: UserDatasetController", () => {
       "GOOG4-RSA-SHA256",
     );
   });
+
+  it.for([
+    {
+      upload: "the declared content",
+      uploadedContent: "column\nvalue\n",
+      expectedStatus: FILE_PROVIDER_STATUS.READY,
+      expectedStoredObjectStatus: 200,
+    },
+    {
+      upload: "different content of the declared size",
+      uploadedContent: "column\nVALUE\n",
+      expectedStatus: FILE_PROVIDER_STATUS.PENDING,
+      expectedStoredObjectStatus: 404,
+    },
+    {
+      upload: "content of another size",
+      uploadedContent: "column\nvalue\nextra\n",
+      expectedStatus: FILE_PROVIDER_STATUS.PENDING,
+      expectedStoredObjectStatus: 404,
+    },
+  ])(
+    "should publish a dataset upload only when it holds $upload as declared, and delete it otherwise",
+    async (
+      { uploadedContent, expectedStatus, expectedStoredObjectStatus },
+      context,
+    ) => {
+      await userFactory.create({ email: context.userSession.email });
+      await processorFactory.create({ allowed_mime_types: MIME_TYPE.CSV });
+      const declaredContent = "column\nvalue\n";
+      const created = await context
+        .userAuthorized(context.request.post("/dataset"))
+        .send({
+          filename: `${faker.string.alphanumeric(12)}.csv`,
+          mime_type: MIME_TYPE.CSV,
+          size: Buffer.byteLength(declaredContent),
+          md5_hash: createHash("md5").update(declaredContent).digest("hex"),
+        });
+      expect(created.status).toBe(201);
+      const createdDataset =
+        await context.repositories.DatasetRepository.findOne({
+          id: created.body.id,
+        });
+      const providerPath = createdDataset!.file.provider_path;
+      await putStorageEmulatorObject(providerPath, uploadedContent);
+
+      const response = await context
+        .userAuthorized(context.request.get(`/dataset/${created.body.id}`))
+        .send();
+
+      expect(response.status).toBe(200);
+      expect(response.body.file).toMatchObject({
+        provider_status: expectedStatus,
+      });
+      const storedFile = await context.repositories.FileRepository.findOne({
+        id: createdDataset!.file.id,
+      });
+      expect(storedFile?.provider_status).toBe(expectedStatus);
+      expect(storedFile?.public_url === null).toBe(
+        expectedStatus !== FILE_PROVIDER_STATUS.READY,
+      );
+      await expect(getStorageEmulatorObjectStatus(providerPath)).resolves.toBe(
+        expectedStoredObjectStatus,
+      );
+    },
+  );
 
   it("should delete a user dataset and its stored object", async context => {
     const user = await userFactory.create({ email: context.userSession.email });

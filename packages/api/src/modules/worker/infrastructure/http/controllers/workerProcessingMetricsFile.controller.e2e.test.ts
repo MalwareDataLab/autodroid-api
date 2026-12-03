@@ -47,7 +47,7 @@ describe("E2E: WorkerProcessingMetricsFileController", () => {
   });
 
   it("should capture an uploaded metrics file", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const metricsFile = await fileFactory.create({
       provider_status: FILE_PROVIDER_STATUS.READY,
       allow_public_access: true,
@@ -57,6 +57,7 @@ describe("E2E: WorkerProcessingMetricsFileController", () => {
       public_url_expires_at: faker.date.future(),
     });
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       metrics_file_id: metricsFile.id,
     });
@@ -71,8 +72,9 @@ describe("E2E: WorkerProcessingMetricsFileController", () => {
   });
 
   it("should fail capturing a metrics file when not present", async context => {
-    const { accessToken } = await createAuthorizedWorker();
+    const { worker, accessToken } = await createAuthorizedWorker();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
     });
     await context.repositories.ProcessingRepository.updateOne(
@@ -98,6 +100,7 @@ describe("E2E: WorkerProcessingMetricsFileController", () => {
     });
     await putStorageEmulatorObject(previousFile.provider_path);
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       metrics_file_id: previousFile.id,
     });

@@ -44,6 +44,8 @@ describe("Service: WorkerHandleProcessingMetricsUploadFileService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     workerHandleProcessingMetricsUploadFileService =
@@ -76,7 +78,9 @@ describe("Service: WorkerHandleProcessingMetricsUploadFileService", () => {
     );
 
     processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const response =
       await workerHandleProcessingMetricsUploadFileService.execute({
@@ -102,6 +106,28 @@ describe("Service: WorkerHandleProcessingMetricsUploadFileService", () => {
         key: "@worker_handle_processing_metrics_upload_file_service/PROCESSING_NOT_FOUND",
       }),
     );
+  });
+
+  it("should throw as not found when the processing runs on another worker, and leave it unchanged", async () => {
+    const worker = workerFactory.build();
+
+    const processing = processingFactory.build({
+      worker_id: workerFactory.build().id,
+    });
+
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+
+    await expect(() =>
+      workerHandleProcessingMetricsUploadFileService.execute({
+        worker,
+        processing_id: processing.id,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_handle_processing_metrics_upload_file_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+    expect(processingRepositoryMock.updateOneForWorker).not.toHaveBeenCalled();
   });
 
   it("should throw if the metrics file was not found", async () => {
@@ -198,7 +224,7 @@ describe("Service: WorkerHandleProcessingMetricsUploadFileService", () => {
     );
 
     processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
       null as unknown as ReturnType<typeof processingFactory.build>,
     );
 

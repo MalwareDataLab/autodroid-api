@@ -111,7 +111,7 @@ export const useIntegrationServer = () => {
 
     const jobProvider: IJobProvider = {
       initialization: Promise.resolve(),
-      add: vi.fn(),
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(async () => undefined),
     };
     context.container.registerInstance<IJobProvider>(

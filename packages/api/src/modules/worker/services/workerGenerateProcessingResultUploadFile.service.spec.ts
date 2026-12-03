@@ -48,6 +48,8 @@ describe("Service: WorkerGenerateProcessingResultUploadFileService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     storageProviderMock = {
@@ -83,7 +85,9 @@ describe("Service: WorkerGenerateProcessingResultUploadFileService", () => {
     storageProviderMock.generateUploadSignedUrl.mockResolvedValueOnce(
       generatedFile,
     );
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const response =
       await workerGenerateProcessingResultUploadFileService.execute({
@@ -97,6 +101,68 @@ describe("Service: WorkerGenerateProcessingResultUploadFileService", () => {
       path: previous_result_file.provider_path,
       language: expect.any(String),
     });
+  });
+
+  it("should remove the previous result file only after the processing points to the new one", async () => {
+    const worker = workerFactory.build();
+    const previous_result_file = fileFactory.build();
+    const processing = processingFactory.build(
+      { status: PROCESSING_STATUS.RUNNING, started_at: new Date() },
+      { associations: { result_file: previous_result_file } },
+    );
+    const generatedFile = fileFactory.build();
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    storageProviderMock.generateUploadSignedUrl.mockResolvedValueOnce(
+      generatedFile,
+    );
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      processingFactory.build(
+        {},
+        { associations: { result_file: generatedFile } },
+      ),
+    );
+
+    await workerGenerateProcessingResultUploadFileService.execute({
+      worker,
+      processing_id: processing.id,
+      data,
+    });
+
+    expect(
+      storageProviderMock.removeFileByPath.mock.invocationCallOrder[0],
+    ).toBeGreaterThan(
+      processingRepositoryMock.updateOneForWorker.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("should keep the previous result file and remove the new one when the processing changed before it could point to it", async () => {
+    const worker = workerFactory.build();
+    const previous_result_file = fileFactory.build();
+    const processing = processingFactory.build(
+      { status: PROCESSING_STATUS.RUNNING, started_at: new Date() },
+      { associations: { result_file: previous_result_file } },
+    );
+    const generatedFile = fileFactory.build();
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    storageProviderMock.generateUploadSignedUrl.mockResolvedValueOnce(
+      generatedFile,
+    );
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(null);
+
+    await expect(() =>
+      workerGenerateProcessingResultUploadFileService.execute({
+        worker,
+        processing_id: processing.id,
+        data,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_generate_processing_result_upload_file_service/PROCESSING_UPDATE_FAILED",
+      }),
+    );
+    expect(storageProviderMock.removeFileByPath.mock.calls).toEqual([
+      [{ path: generatedFile.provider_path, language: expect.any(String) }],
+    ]);
   });
 
   it("should generate a result upload url without a previous result file", async () => {
@@ -116,7 +182,9 @@ describe("Service: WorkerGenerateProcessingResultUploadFileService", () => {
     storageProviderMock.generateUploadSignedUrl.mockResolvedValueOnce(
       generatedFile,
     );
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(updatedProcessing);
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
+      updatedProcessing,
+    );
 
     const response =
       await workerGenerateProcessingResultUploadFileService.execute({
@@ -145,6 +213,29 @@ describe("Service: WorkerGenerateProcessingResultUploadFileService", () => {
         key: "@worker_generate_processing_result_upload_file_service/PROCESSING_NOT_FOUND",
       }),
     );
+  });
+
+  it("should throw as not found when the processing runs on another worker, and leave it unchanged", async () => {
+    const worker = workerFactory.build();
+
+    const processing = processingFactory.build({
+      worker_id: workerFactory.build().id,
+    });
+
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+
+    await expect(() =>
+      workerGenerateProcessingResultUploadFileService.execute({
+        worker,
+        processing_id: processing.id,
+        data,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_generate_processing_result_upload_file_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+    expect(processingRepositoryMock.updateOneForWorker).not.toHaveBeenCalled();
   });
 
   it("should throw if the processing already succeeded", async () => {
@@ -186,7 +277,7 @@ describe("Service: WorkerGenerateProcessingResultUploadFileService", () => {
     storageProviderMock.generateUploadSignedUrl.mockResolvedValueOnce(
       generatedFile,
     );
-    processingRepositoryMock.updateOne.mockResolvedValueOnce(
+    processingRepositoryMock.updateOneForWorker.mockResolvedValueOnce(
       processingFactory.build(),
     );
 

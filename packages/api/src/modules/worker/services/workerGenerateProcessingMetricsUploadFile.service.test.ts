@@ -49,6 +49,7 @@ describe("Service: WorkerGenerateProcessingMetricsUploadFileService", () => {
       provider_path: faker.system.filePath(),
     });
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       started_at: new Date(),
       metrics_file_id: previous_metrics_file.id,
@@ -85,9 +86,57 @@ describe("Service: WorkerGenerateProcessingMetricsUploadFileService", () => {
     expect(updated?.worker_id).toBe(worker.id);
   });
 
+  it("should claim a processing no worker holds for the calling worker when asked to generate a metrics upload url and remove the previous metrics file", async () => {
+    const worker = await workerFactory.create();
+    const previous_metrics_file = await fileFactory.create({
+      storage_provider: STORAGE_PROVIDER.GOOGLE_CLOUD_STORAGE,
+      provider_path: faker.system.filePath(),
+    });
+    const processing = await processingFactory.create({
+      worker_id: worker.id,
+      status: PROCESSING_STATUS.RUNNING,
+      started_at: new Date(),
+      metrics_file_id: previous_metrics_file.id,
+    });
+    await container
+      .resolve<IProcessingRepository>("ProcessingRepository")
+      .updateOne({ id: processing.id }, { worker_id: null });
+
+    const generatedFile = await fileFactory.create({
+      type: FILE_TYPE.PROCESSING_METRICS,
+    });
+
+    const storageProvider =
+      container.resolve<IStorageProvider>("StorageProvider");
+    const removeFileByPathSpy = vi.spyOn(storageProvider, "removeFileByPath");
+    vi.spyOn(storageProvider, "generateUploadSignedUrl").mockResolvedValueOnce(
+      generatedFile,
+    );
+
+    const response = await buildService().execute({
+      worker,
+      processing_id: processing.id,
+      data,
+    });
+
+    expect(response.id).toBe(generatedFile.id);
+    expect(removeFileByPathSpy).toHaveBeenCalledWith({
+      path: previous_metrics_file.provider_path,
+      language: expect.any(String),
+    });
+
+    const processingRepository = container.resolve<IProcessingRepository>(
+      "ProcessingRepository",
+    );
+    const updated = await processingRepository.findOne({ id: processing.id });
+    expect(updated?.status).toBe(PROCESSING_STATUS.RUNNING);
+    expect(updated?.worker_id).toBe(worker.id);
+  });
+
   it("should generate a metrics upload url without a previous metrics file", async () => {
     const worker = await workerFactory.create();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       started_at: null,
     });
@@ -137,6 +186,35 @@ describe("Service: WorkerGenerateProcessingMetricsUploadFileService", () => {
     );
   });
 
+  it("should throw as not found when the processing runs on another worker, and leave it untouched", async () => {
+    const worker = await workerFactory.create();
+    const runningWorker = await workerFactory.create();
+    const processing = await processingFactory.create({
+      worker_id: runningWorker.id,
+      status: PROCESSING_STATUS.RUNNING,
+    });
+
+    await expect(() =>
+      buildService().execute({
+        worker,
+        processing_id: processing.id,
+        data,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_generate_processing_metrics_upload_file_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+    const storedProcessing = await container
+      .resolve<IProcessingRepository>("ProcessingRepository")
+      .findOne({ id: processing.id });
+    expect(storedProcessing).toMatchObject({
+      worker_id: runningWorker.id,
+      status: PROCESSING_STATUS.RUNNING,
+      updated_at: processing.updated_at,
+    });
+  });
+
   it("should throw if the processing already succeeded and is complete", async () => {
     const worker = await workerFactory.create();
     const metrics_file = await fileFactory.create({
@@ -146,6 +224,7 @@ describe("Service: WorkerGenerateProcessingMetricsUploadFileService", () => {
       public_url: faker.internet.url(),
     });
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.SUCCEEDED,
       metrics_file_id: metrics_file.id,
       result_file_id: result_file.id,
@@ -167,6 +246,7 @@ describe("Service: WorkerGenerateProcessingMetricsUploadFileService", () => {
   it("should throw if the processing was not updated", async () => {
     const worker = await workerFactory.create();
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       status: PROCESSING_STATUS.RUNNING,
       started_at: null,
     });
@@ -184,7 +264,7 @@ describe("Service: WorkerGenerateProcessingMetricsUploadFileService", () => {
     const processingRepository = container.resolve<IProcessingRepository>(
       "ProcessingRepository",
     );
-    vi.spyOn(processingRepository, "updateOne").mockResolvedValueOnce(
+    vi.spyOn(processingRepository, "updateOneForWorker").mockResolvedValueOnce(
       null as unknown as Processing,
     );
 

@@ -45,8 +45,33 @@ describe("Service: WorkerHandleProcessingResultUploadFileService", () => {
     const processing = await processingFactory.create({
       status: PROCESSING_STATUS.RUNNING,
       result_file_id: resultFile.id,
-      worker_id: null,
+      worker_id: worker.id,
     });
+
+    const response =
+      await workerHandleProcessingResultUploadFileService.execute({
+        worker,
+        processing_id: processing.id,
+      });
+
+    expect(response).toEqual(expect.objectContaining({ id: resultFile.id }));
+
+    const updated = await processingRepository.findOne({ id: processing.id });
+    expect(updated?.worker_id).toBe(worker.id);
+    expect(updated?.status).toBe(PROCESSING_STATUS.RUNNING);
+  });
+
+  it("should claim a processing no worker holds for the calling worker when asked to confirm the result file upload", async () => {
+    const worker = await workerFactory.create();
+    const resultFile = await buildPublicFile();
+    const processing = await processingFactory.create({
+      status: PROCESSING_STATUS.RUNNING,
+      result_file_id: resultFile.id,
+      worker_id: worker.id,
+    });
+    await container
+      .resolve<IProcessingRepository>("ProcessingRepository")
+      .updateOne({ id: processing.id }, { worker_id: null });
 
     const response =
       await workerHandleProcessingResultUploadFileService.execute({
@@ -76,9 +101,37 @@ describe("Service: WorkerHandleProcessingResultUploadFileService", () => {
     );
   });
 
+  it("should throw as not found when the processing runs on another worker, and leave it untouched", async () => {
+    const worker = await workerFactory.create();
+    const runningWorker = await workerFactory.create();
+    const processing = await processingFactory.create({
+      worker_id: runningWorker.id,
+      status: PROCESSING_STATUS.RUNNING,
+    });
+
+    await expect(() =>
+      workerHandleProcessingResultUploadFileService.execute({
+        worker,
+        processing_id: processing.id,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        key: "@worker_handle_processing_result_upload_file_service/PROCESSING_NOT_FOUND",
+      }),
+    );
+    const storedProcessing = await container
+      .resolve<IProcessingRepository>("ProcessingRepository")
+      .findOne({ id: processing.id });
+    expect(storedProcessing).toMatchObject({
+      worker_id: runningWorker.id,
+      status: PROCESSING_STATUS.RUNNING,
+      updated_at: processing.updated_at,
+    });
+  });
+
   it("should throw if the result file was not found", async () => {
     const worker = await workerFactory.create();
-    const processing = await processingFactory.create();
+    const processing = await processingFactory.create({ worker_id: worker.id });
     await processingRepository.updateOne(
       { id: processing.id },
       { result_file_id: null },
@@ -106,6 +159,7 @@ describe("Service: WorkerHandleProcessingResultUploadFileService", () => {
       public_url_expires_at: null,
     });
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       result_file_id: resultFile.id,
     });
 
@@ -132,6 +186,7 @@ describe("Service: WorkerHandleProcessingResultUploadFileService", () => {
       provider_status: FILE_PROVIDER_STATUS.PENDING,
     });
     const processing = await processingFactory.create({
+      worker_id: worker.id,
       result_file_id: resultFile.id,
     });
 

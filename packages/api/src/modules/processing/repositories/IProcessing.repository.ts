@@ -11,6 +11,7 @@ import {
   IProcessingEstimatedDatasetProcessingTimeDTO,
   IProcessingEstimatedDatasetProcessingTimeFilterDTO,
   IUpdateProcessingDTO,
+  IUpdateProcessingForWorkerFilterDTO,
 } from "../types/IProcessing.dto";
 
 // Entity import
@@ -40,6 +41,13 @@ export interface IProcessingRepository {
     filter: IFindProcessingDTO,
     data: IUpdateProcessingDTO,
   ): Promise<Processing>;
+
+  updateOneForWorker(
+    filter: IUpdateProcessingForWorkerFilterDTO,
+    data: IUpdateProcessingDTO,
+  ): Promise<Processing | null>;
+
+  markAsReported(id: string): Promise<boolean>;
 
   deleteOne(filter: IFindProcessingDTO): Promise<Processing>;
 
