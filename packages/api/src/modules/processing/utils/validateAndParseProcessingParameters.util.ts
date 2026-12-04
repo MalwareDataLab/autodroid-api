@@ -10,6 +10,7 @@ import { PROCESSOR_PARAMETER_TYPE } from "@modules/processor/types/processorPara
 // Entity import
 import { ProcessingParameter } from "@modules/processing/entities/processingParameter.entity";
 import { Processor } from "@modules/processor/entities/processor.entity";
+import { ProcessorParameter } from "@modules/processor/entities/processorParameter.entity";
 
 // Schema import
 import { RequestDatasetProcessingParameterSchema } from "../schemas/requestDatasetProcessing.schema";
@@ -50,14 +51,20 @@ const FLOAT_PATTERN = /^-?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/;
 
 const NEGATIVE_NUMBER_ARGUMENT_PATTERN = /^-(\d+|\d*\.\d+)$/;
 
+const VALUE_LIST_PARAMETER_TYPES = [
+  PROCESSOR_PARAMETER_TYPE.MULTI_SELECT,
+  PROCESSOR_PARAMETER_TYPE.INTEGER_LIST,
+  PROCESSOR_PARAMETER_TYPE.FLOAT_LIST,
+  PROCESSOR_PARAMETER_TYPE.STRING_LIST,
+  PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+];
+
+const isValueListItemReadable = (item: string) =>
+  !item.startsWith("-") || NEGATIVE_NUMBER_ARGUMENT_PATTERN.test(item);
+
 const isValueListOf =
   (isItemValid: (item: string) => boolean) => (value: string) =>
-    splitValueList(value).every(
-      item =>
-        item.length > 0 &&
-        isItemValid(item) &&
-        (!item.startsWith("-") || NEGATIVE_NUMBER_ARGUMENT_PATTERN.test(item)),
-    );
+    splitValueList(value).every(item => item.length > 0 && isItemValid(item));
 
 const processingParameterValidatorMap: Record<
   PROCESSOR_PARAMETER_TYPE,
@@ -90,6 +97,7 @@ const processingParameterValidatorMap: Record<
     FLOAT_PATTERN.test(item),
   ),
   [PROCESSOR_PARAMETER_TYPE.STRING_LIST]: isValueListOf(() => true),
+  [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST]: isValueListOf(isBooleanText),
 };
 
 const processingParameterTypeMap = {
@@ -103,7 +111,21 @@ const processingParameterTypeMap = {
   [PROCESSOR_PARAMETER_TYPE.INTEGER_LIST]: joinValueList,
   [PROCESSOR_PARAMETER_TYPE.FLOAT_LIST]: joinValueList,
   [PROCESSOR_PARAMETER_TYPE.STRING_LIST]: joinValueList,
+  [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST]: (value: string) =>
+    splitValueList(value).map(toBooleanText).join(MULTI_SELECT_VALUE_SEPARATOR),
 } satisfies Record<PROCESSOR_PARAMETER_TYPE, (value: string) => string>;
+
+const isProcessingParameterValueValid = (
+  parameter: ProcessorParameter,
+  value: string,
+) =>
+  processingParameterValidatorMap[parameter.type](
+    value,
+    parameter.options ?? [],
+  ) &&
+  (!!parameter.is_comma_joined ||
+    !VALUE_LIST_PARAMETER_TYPES.includes(parameter.type) ||
+    splitValueList(value).every(isValueListItemReadable));
 
 const validateAndParseProcessingParameters = (
   params: IValidateAndParseProcessingParametersDTO,
@@ -175,8 +197,7 @@ const validateAndParseProcessingParameters = (
         return [];
       }
 
-      const isValid = processingParameterValidatorMap[parameter.type];
-      if (!isValid(providedValue, parameter.options ?? []))
+      if (!isProcessingParameterValueValid(parameter, providedValue))
         throw buildInvalidParameterError();
 
       return [
@@ -190,8 +211,11 @@ const validateAndParseProcessingParameters = (
 
 export {
   validateAndParseProcessingParameters,
+  isProcessingParameterValueValid,
+  isValueListItemReadable,
   parseBooleanText,
   processingParameterValidatorMap,
   processingParameterTypeMap,
   MULTI_SELECT_VALUE_SEPARATOR,
+  VALUE_LIST_PARAMETER_TYPES,
 };

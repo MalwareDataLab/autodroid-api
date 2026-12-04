@@ -337,4 +337,170 @@ describe("Utils: validateProcessorConfigurationParameters", () => {
       );
     },
   );
+
+  it("should accept a BOOLEAN_LIST parameter that sends an empty item for false and comma-joined lists of every list type", () => {
+    expect(() =>
+      validateProcessorConfigurationParameters({
+        parameters: [
+          buildParameter({
+            sequence: 0,
+            name: "attention_mode",
+            type: PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+            true_value: "True",
+            false_value: "",
+            default_value: "false,true,true",
+          }),
+          buildParameter({
+            sequence: 1,
+            name: "classifier",
+            type: PROCESSOR_PARAMETER_TYPE.MULTI_SELECT,
+            options: ["RandomForest", "KNN"],
+            is_comma_joined: true,
+            default_value: "RandomForest,KNN",
+          }),
+          buildParameter({
+            sequence: 2,
+            name: "dense_layer_sizes",
+            type: PROCESSOR_PARAMETER_TYPE.INTEGER_LIST,
+            is_comma_joined: true,
+            default_value: "512,256",
+          }),
+          buildParameter({
+            sequence: 3,
+            name: "offsets",
+            type: PROCESSOR_PARAMETER_TYPE.FLOAT_LIST,
+            is_comma_joined: true,
+            default_value: "-1e-5,2",
+          }),
+          buildParameter({
+            sequence: 4,
+            name: "samples",
+            type: PROCESSOR_PARAMETER_TYPE.STRING_LIST,
+            is_comma_joined: true,
+            default_value: "1:256,2:256",
+          }),
+          buildParameter({
+            sequence: 5,
+            name: "switches",
+            type: PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+            true_value: "-t",
+            false_value: "-f",
+            is_comma_joined: true,
+          }),
+          buildParameter({
+            sequence: 6,
+            name: "label",
+            type: PROCESSOR_PARAMETER_TYPE.STRING,
+            is_comma_joined: false,
+          }),
+        ],
+        t,
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, "False,True"],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, "false, true"],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, "false,,true"],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, "maybe"],
+    [PROCESSOR_PARAMETER_TYPE.STRING_LIST, "-a,b"],
+  ])(
+    "should throw when a %s parameter that sends one value per item has the default value %j",
+    (type, defaultValue) => {
+      expect(() =>
+        validateProcessorConfigurationParameters({
+          parameters: [buildParameter({ type, default_value: defaultValue })],
+          t,
+        }),
+      ).toThrowError(
+        expect.objectContaining({ key: INVALID_DEFAULT_VALUE_KEY }),
+      );
+    },
+  );
+
+  it.each([
+    [PROCESSOR_PARAMETER_TYPE.STRING],
+    [PROCESSOR_PARAMETER_TYPE.INTEGER],
+    [PROCESSOR_PARAMETER_TYPE.FLOAT],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN],
+    [PROCESSOR_PARAMETER_TYPE.FLAG],
+    [PROCESSOR_PARAMETER_TYPE.SELECT],
+  ])(
+    "should throw when a %s parameter is comma-joined, because only a list has items to join",
+    type => {
+      expect(() =>
+        validateProcessorConfigurationParameters({
+          parameters: [
+            buildParameter({
+              name: "field",
+              type,
+              options: type === PROCESSOR_PARAMETER_TYPE.SELECT ? ["a"] : null,
+              is_comma_joined: true,
+            }),
+          ],
+          t,
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          key: "@validate_processor_configuration_parameters/INVALID_PARAMETER_COMMA_JOINED",
+        }),
+      );
+    },
+  );
+
+  it.each([
+    ["on,off", "no"],
+    ["yes", "n,o"],
+  ])(
+    "should throw when a comma-joined BOOLEAN_LIST parameter sends %j for true and %j for false, because a comma would split one item into two",
+    (trueValue, falseValue) => {
+      expect(() =>
+        validateProcessorConfigurationParameters({
+          parameters: [
+            buildParameter({
+              name: "field",
+              type: PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+              true_value: trueValue,
+              false_value: falseValue,
+              is_comma_joined: true,
+            }),
+          ],
+          t,
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          key: "@validate_processor_configuration_parameters/INVALID_PARAMETER_BOOLEAN_VALUES",
+        }),
+      );
+    },
+  );
+
+  it.each([
+    ["-t", "-f"],
+    ["True", "--no"],
+    ["yes", "yes"],
+    ["false", ""],
+  ])(
+    "should throw when a BOOLEAN_LIST parameter that sends one value per item sends %j for true and %j for false",
+    (trueValue, falseValue) => {
+      expect(() =>
+        validateProcessorConfigurationParameters({
+          parameters: [
+            buildParameter({
+              name: "field",
+              type: PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+              true_value: trueValue,
+              false_value: falseValue,
+            }),
+          ],
+          t,
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          key: "@validate_processor_configuration_parameters/INVALID_PARAMETER_BOOLEAN_VALUES",
+        }),
+      );
+    },
+  );
 });

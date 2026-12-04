@@ -6,10 +6,13 @@ import { AppError } from "@shared/errors/AppError";
 
 // Util import
 import {
+  isProcessingParameterValueValid,
+  isValueListItemReadable,
   MULTI_SELECT_VALUE_SEPARATOR,
   parseBooleanText,
   processingParameterTypeMap,
   processingParameterValidatorMap,
+  VALUE_LIST_PARAMETER_TYPES,
 } from "@modules/processing/utils/validateAndParseProcessingParameters.util";
 import { trimString } from "@shared/utils/trimString";
 
@@ -46,12 +49,18 @@ const areParameterOptionsValid = ({
   );
 };
 
+const BOOLEAN_PARAMETER_TYPES = [
+  PROCESSOR_PARAMETER_TYPE.BOOLEAN,
+  PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+];
+
 const areBooleanValuesValid = ({
   type,
   true_value,
   false_value,
+  is_comma_joined,
 }: ProcessorConfigurationParameterSchema) => {
-  if (type !== PROCESSOR_PARAMETER_TYPE.BOOLEAN)
+  if (!BOOLEAN_PARAMETER_TYPES.includes(type))
     return (
       (true_value === null || true_value === undefined) &&
       (false_value === null || false_value === undefined)
@@ -64,7 +73,13 @@ const areBooleanValuesValid = ({
     trueText !== falseText &&
     [trueText, falseText].every(text => text.trim() === text) &&
     parseBooleanText(trueText) !== "false" &&
-    parseBooleanText(falseText) !== "true"
+    parseBooleanText(falseText) !== "true" &&
+    (type !== PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST ||
+      [trueText, falseText].every(text =>
+        is_comma_joined
+          ? !text.includes(MULTI_SELECT_VALUE_SEPARATOR)
+          : isValueListItemReadable(text),
+      ))
   );
 };
 
@@ -127,6 +142,19 @@ const validateProcessorConfigurationParameters = ({
         ),
       });
 
+    if (
+      parameter.is_comma_joined &&
+      !VALUE_LIST_PARAMETER_TYPES.includes(parameter.type)
+    )
+      throw new AppError({
+        key: "@validate_processor_configuration_parameters/INVALID_PARAMETER_COMMA_JOINED",
+        message: t(
+          "@validate_processor_configuration_parameters/INVALID_PARAMETER_COMMA_JOINED",
+          "Parameter {{ parameter }} is not a list and cannot be comma-joined.",
+          { parameter: parameter.name },
+        ),
+      });
+
     if (!areBooleanValuesValid(parameter))
       throw new AppError({
         key: "@validate_processor_configuration_parameters/INVALID_PARAMETER_BOOLEAN_VALUES",
@@ -141,7 +169,7 @@ const validateProcessorConfigurationParameters = ({
 
     if (
       default_value &&
-      (!isValid(default_value, parameter.options ?? []) ||
+      (!isProcessingParameterValueValid(parameter, default_value) ||
         processingParameterTypeMap[parameter.type](default_value.trim()) !==
           default_value)
     )
