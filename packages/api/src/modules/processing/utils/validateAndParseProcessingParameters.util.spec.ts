@@ -573,6 +573,9 @@ describe("Utils: validateAndParseProcessingParameters", () => {
     [PROCESSOR_PARAMETER_TYPE.FLOAT_LIST, null, "-1e-5,2"],
     [PROCESSOR_PARAMETER_TYPE.STRING_LIST, null, "accuracy,-f1"],
     [PROCESSOR_PARAMETER_TYPE.STRING_LIST, null, "accuracy,,f1"],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, null, "true,maybe"],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, null, "true,,false"],
+    [PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST, null, "1.0"],
   ])(
     "should throw when a %s parameter with the options %j receives %j",
     (type, options, value) => {
@@ -773,4 +776,76 @@ describe("Utils: validateAndParseProcessingParameters", () => {
       processingParameterTypeMap[PROCESSOR_PARAMETER_TYPE.FLOAT]("2.50"),
     ).toBe("2.50");
   });
+
+  it("should store every BOOLEAN_LIST item as true or false, in order and repeats included", () => {
+    const processor = buildProcessor([
+      buildParameter({
+        name: "attention_mode",
+        type: PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+      }),
+    ]);
+
+    const result = validateAndParseProcessingParameters({
+      parameters: [{ name: "attention_mode", value: " False, yes ,1,OFF,t " }],
+      processor,
+      t,
+    });
+
+    expect(result).toEqual([
+      { key: "attention_mode", value: "false,true,true,false,true" },
+    ]);
+  });
+
+  it.for([
+    {
+      type: PROCESSOR_PARAMETER_TYPE.FLOAT_LIST,
+      value: " -1e-5, 2 ",
+      expected: "-1e-5,2",
+    },
+    {
+      type: PROCESSOR_PARAMETER_TYPE.STRING_LIST,
+      value: "-a, b",
+      expected: "-a,b",
+    },
+  ])(
+    "should accept items that start with a hyphen in a comma-joined $type, because the processor receives them as one value",
+    ({ type, value, expected }) => {
+      const processor = buildProcessor([
+        buildParameter({ name: "field", type, is_comma_joined: true }),
+      ]);
+
+      const result = validateAndParseProcessingParameters({
+        parameters: [{ name: "field", value }],
+        processor,
+        t,
+      });
+
+      expect(result).toEqual([{ key: "field", value: expected }]);
+    },
+  );
+
+  it.for([
+    [PROCESSOR_PARAMETER_TYPE.STRING_LIST, "a,,b"],
+    [PROCESSOR_PARAMETER_TYPE.INTEGER_LIST, "512,1.5"],
+    [PROCESSOR_PARAMETER_TYPE.FLOAT_LIST, "0.5,"],
+  ] as const)(
+    "should still throw when a comma-joined %s receives %j",
+    ([type, value]) => {
+      const processor = buildProcessor([
+        buildParameter({ name: "field", type, is_comma_joined: true }),
+      ]);
+
+      expect(() =>
+        validateAndParseProcessingParameters({
+          parameters: [{ name: "field", value }],
+          processor,
+          t,
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          key: "@validate_processor_configuration_parameters/INVALID_PARAMETER",
+        }),
+      );
+    },
+  );
 });

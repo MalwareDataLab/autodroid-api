@@ -223,10 +223,23 @@ describe("E2E: AdminProcessorResolver", () => {
         is_required: false,
         default_value: "512,256,256",
         options: null,
+        is_comma_joined: true,
+      },
+      {
+        sequence: 7,
+        name: "attention_mode",
+        description: "Attention per level",
+        type: "BOOLEAN_LIST",
+        is_required: false,
+        default_value: "false,true,true",
+        options: null,
+        true_value: "True",
+        false_value: "",
       },
     ].map(parameter => ({
       true_value: null,
       false_value: null,
+      is_comma_joined: null,
       ...parameter,
     }));
     const data = {
@@ -251,6 +264,7 @@ describe("E2E: AdminProcessorResolver", () => {
                   options
                   true_value
                   false_value
+                  is_comma_joined
                 }
               }
             }
@@ -390,6 +404,51 @@ describe("E2E: AdminProcessorResolver", () => {
       expect(response.body.data).toBeNull();
     },
   );
+
+  it("should fail creating a STRING parameter that is comma-joined", async context => {
+    const baseInput = makeProcessorInput();
+    const data = {
+      ...baseInput,
+      configuration: {
+        ...baseInput.configuration,
+        parameters: [
+          {
+            sequence: 1,
+            name: "field",
+            description: "A parameter",
+            type: "STRING",
+            is_required: false,
+            default_value: null,
+            options: null,
+            is_comma_joined: true,
+          },
+        ],
+      },
+    };
+
+    const response = await context
+      .adminAuthorized(context.request.post("/graphql"))
+      .send({
+        query: gql`
+          mutation AdminProcessorCreate($data: ProcessorSchema!) {
+            adminProcessorCreate(data: $data) {
+              id
+            }
+          }
+        `,
+        variables: { data },
+      });
+
+    expect(response.body.errors).toEqual([
+      expect.objectContaining({
+        message: "Parameter field is not a list and cannot be comma-joined.",
+        extensions: {
+          code: "@validate_processor_configuration_parameters/INVALID_PARAMETER_COMMA_JOINED",
+        },
+      }),
+    ]);
+    expect(response.body.data).toBeNull();
+  });
 
   it("should fail creating a required FLAG parameter", async context => {
     const baseInput = makeProcessorInput();

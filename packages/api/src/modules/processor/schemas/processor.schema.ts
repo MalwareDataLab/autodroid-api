@@ -84,7 +84,7 @@ class ProcessorConfigurationParameterSchema implements ProcessorParameter {
   @Field(() => String, {
     nullable: true,
     description:
-      'Text a BOOLEAN parameter sends when true; null sends "true". Leave it out for every other type.',
+      'Text a BOOLEAN or BOOLEAN_LIST parameter sends for true; null sends "true". Leave it out for every other type.',
   })
   true_value?: string | null;
 
@@ -93,9 +93,18 @@ class ProcessorConfigurationParameterSchema implements ProcessorParameter {
   @Field(() => String, {
     nullable: true,
     description:
-      'Text a BOOLEAN parameter sends when false; null sends "false", and an empty text sends the argument with an empty value. Leave it out for every other type.',
+      'Text a BOOLEAN or BOOLEAN_LIST parameter sends for false; null sends "false", and an empty text sends an empty value. Leave it out for every other type.',
   })
   false_value?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      "Whether a MULTI_SELECT, INTEGER_LIST, FLOAT_LIST, STRING_LIST or BOOLEAN_LIST parameter passes all its items as one comma-separated value, as in --key a,b, instead of one value per item, as in --key a b. Leave it out or false for one value per item and for every other type.",
+  })
+  is_comma_joined?: boolean | null;
 }
 
 @InputType()

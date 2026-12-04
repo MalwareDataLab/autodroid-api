@@ -543,6 +543,27 @@ describe("E2E: UserProcessingResolver", () => {
         default_value: null,
         options: null,
       },
+      {
+        sequence: 14,
+        name: "attention_mode",
+        description: "Attention per level",
+        type: PROCESSOR_PARAMETER_TYPE.BOOLEAN_LIST,
+        is_required: false,
+        default_value: null,
+        options: null,
+        true_value: "True",
+        false_value: "",
+      },
+      {
+        sequence: 15,
+        name: "offsets",
+        description: "Offsets passed as one comma-separated value",
+        type: PROCESSOR_PARAMETER_TYPE.FLOAT_LIST,
+        is_required: false,
+        default_value: null,
+        options: null,
+        is_comma_joined: true,
+      },
     ],
   };
 
@@ -601,6 +622,8 @@ describe("E2E: UserProcessingResolver", () => {
               { name: "dense_layer_sizes_g", value: " 512, 256 ,256" },
               { name: "dropout_rates", value: "0.2,-0.5" },
               { name: "training_metric", value: "accuracy, accuracy" },
+              { name: "attention_mode", value: "No, yes,1" },
+              { name: "offsets", value: "-1e-5, 2" },
             ],
           },
         },
@@ -622,6 +645,8 @@ describe("E2E: UserProcessingResolver", () => {
       { key: "dense_layer_sizes_g", value: "512,256,256" },
       { key: "dropout_rates", value: "0.2,-0.5" },
       { key: "training_metric", value: "accuracy,accuracy" },
+      { key: "attention_mode", value: "false,true,true" },
+      { key: "offsets", value: "-1e-5,2" },
     ]);
   });
 
@@ -635,6 +660,8 @@ describe("E2E: UserProcessingResolver", () => {
     ["dense_layer_sizes_g", "512,abc"],
     ["dropout_rates", "-1e-5"],
     ["training_metric", "accuracy,-f1"],
+    ["attention_mode", "true,False,maybe"],
+    ["offsets", "-1e-5,"],
   ] as const)(
     "should return an error requesting a processing when %s is %j",
     async ([name, value], context) => {

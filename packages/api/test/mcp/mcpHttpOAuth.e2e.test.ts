@@ -1225,6 +1225,7 @@ describe("E2E: remote MCP OAuth + Streamable HTTP endpoint", () => {
             options: null,
             true_value: null,
             false_value: null,
+            is_comma_joined: null,
           },
         ],
       },

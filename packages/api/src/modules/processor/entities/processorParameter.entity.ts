@@ -33,16 +33,23 @@ class ProcessorParameter {
   @Field(() => String, {
     nullable: true,
     description:
-      'Text a BOOLEAN parameter sends when true; null sends "true". Null for every other type.',
+      'Text a BOOLEAN or BOOLEAN_LIST parameter sends for true; null sends "true". Null for every other type.',
   })
   true_value?: string | null;
 
   @Field(() => String, {
     nullable: true,
     description:
-      'Text a BOOLEAN parameter sends when false; null sends "false", and an empty text sends the argument with an empty value. Null for every other type.',
+      'Text a BOOLEAN or BOOLEAN_LIST parameter sends for false; null sends "false", and an empty text sends an empty value. Null for every other type.',
   })
   false_value?: string | null;
+
+  @Field(() => Boolean, {
+    nullable: true,
+    description:
+      "Whether a list parameter passes all its items as one comma-separated value, as in --key a,b, instead of one value per item, as in --key a b. Null or false for one value per item and for every type that is not a list.",
+  })
+  is_comma_joined?: boolean | null;
 }
 
 export { ProcessorParameter };
