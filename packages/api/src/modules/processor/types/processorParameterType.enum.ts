@@ -11,6 +11,7 @@ enum PROCESSOR_PARAMETER_TYPE {
   INTEGER_LIST = "INTEGER_LIST",
   FLOAT_LIST = "FLOAT_LIST",
   STRING_LIST = "STRING_LIST",
+  BOOLEAN_LIST = "BOOLEAN_LIST",
 }
 
 registerEnumType(PROCESSOR_PARAMETER_TYPE, {
@@ -32,19 +33,23 @@ registerEnumType(PROCESSOR_PARAMETER_TYPE, {
     },
     MULTI_SELECT: {
       description:
-        "One or more of the parameter's options, separated by commas, each passed as its own value after the argument.",
+        "One or more of the parameter's options, separated by commas, each passed as its own value after the argument, or all as one comma-separated value when the parameter is comma-joined.",
     },
     INTEGER_LIST: {
       description:
-        "One or more whole numbers separated by commas, in order and repeats allowed, each passed as its own value after the argument.",
+        "One or more whole numbers separated by commas, in order and repeats allowed, each passed as its own value after the argument, or all as one comma-separated value when the parameter is comma-joined.",
     },
     FLOAT_LIST: {
       description:
-        "One or more decimal numbers separated by commas, in order and repeats allowed, each passed as its own value after the argument. A negative number cannot use an exponent, because the processor would read it as an option.",
+        "One or more decimal numbers separated by commas, in order and repeats allowed, each passed as its own value after the argument, or all as one comma-separated value when the parameter is comma-joined. Unless comma-joined, a negative number cannot use an exponent, because the processor would read it as an option.",
     },
     STRING_LIST: {
       description:
-        "One or more texts separated by commas, in order and repeats allowed, each passed as its own value after the argument. A text cannot start with a dash.",
+        "One or more texts separated by commas, in order and repeats allowed, each passed as its own value after the argument, or all as one comma-separated value when the parameter is comma-joined. Unless comma-joined, a text cannot start with a dash.",
+    },
+    BOOLEAN_LIST: {
+      description:
+        "One or more true or false values separated by commas, each written as for BOOLEAN, in order and repeats allowed. Each passes the parameter's true_value or false_value as its own value after the argument, or all as one comma-separated value when the parameter is comma-joined.",
     },
   },
 });
