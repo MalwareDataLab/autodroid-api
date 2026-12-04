@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/MalwareDataLab/autodroid-api/compare/v0.10.0...v0.11.0) (2026-12-04)
+
+
+### Features
+
+* **processor:** add boolean list parameters and comma-joined lists ([bda4b4d](https://github.com/MalwareDataLab/autodroid-api/commit/bda4b4d028c882308715bff12bb13ce96c60f9f3))
+
 ## [0.10.0](https://github.com/MalwareDataLab/autodroid-api/compare/v0.9.3...v0.10.0) (2026-12-04)
 
 
