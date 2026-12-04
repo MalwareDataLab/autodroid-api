@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/MalwareDataLab/autodroid-api/compare/v0.9.3...v0.10.0) (2026-12-04)
+
+
+### Features
+
+* **processor:** add typed parameters and guard worker processing ([b35b57e](https://github.com/MalwareDataLab/autodroid-api/commit/b35b57ede5e21948980e64f11d528d1c8232d93f))
+
+
+### Bug Fixes
+
+* **deps:** pin type-graphql to 2.0.0-rc.2 ([15ab848](https://github.com/MalwareDataLab/autodroid-api/commit/15ab848de32cbae017c395547a7f823d714775c6))
+* **saml:** compare token expiry in milliseconds ([04964b3](https://github.com/MalwareDataLab/autodroid-api/commit/04964b3492b11650fc6893ed75207d0542ebbe72))
+
 ## [0.9.3](https://github.com/MalwareDataLab/autodroid-api/compare/v0.9.2...v0.9.3) (2026-11-04)
 
 
