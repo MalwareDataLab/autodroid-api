@@ -12,6 +12,9 @@ import { IStorageProvider } from "@shared/container/providers/StorageProvider/mo
 // Util import
 import { isValidCommaSeparatedString } from "@shared/utils/isValidCommaSeparatedString";
 
+// Constant import
+import { DATASET_MAX_FILE_SIZE } from "../constants/datasetMaxFileSize.constant";
+
 // Enum import
 import { FILE_TYPE } from "@modules/file/types/fileType.enum";
 import { DATASET_VISIBILITY } from "../types/datasetVisibility.enum";
@@ -74,6 +77,16 @@ class UserDatasetCreateService {
         message: t(
           "@user_dataset_create_service/TAGS_NOT_PROVIDED",
           "Tags must be a comma-separated list.",
+        ),
+      });
+
+    if (data.size > DATASET_MAX_FILE_SIZE)
+      throw new AppError({
+        key: "@user_dataset_create_service/FILE_TOO_LARGE",
+        message: t(
+          "@user_dataset_create_service/FILE_TOO_LARGE",
+          "The file is larger than the {{ limit }} MB limit.",
+          { limit: DATASET_MAX_FILE_SIZE / 1024 / 1024 },
         ),
       });
 

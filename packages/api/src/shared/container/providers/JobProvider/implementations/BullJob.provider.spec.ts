@@ -240,6 +240,19 @@ describe("Provider: BullJobProvider", () => {
     expect(matchingQueue.add).toHaveBeenCalledOnce();
   });
 
+  it("should wait for the queue to accept a job and pass on its refusal", async () => {
+    const provider = buildProvider();
+    await provider.initialization;
+    const matchingQueue = bullState.queues.find(
+      queue => queue.name === "ProcessingCleanExpiredJob",
+    );
+    matchingQueue.add.mockRejectedValueOnce(new Error("redis unavailable"));
+
+    await expect(
+      provider.add("ProcessingCleanExpiredJob" as any, null as any),
+    ).rejects.toThrowError("redis unavailable");
+  });
+
   it("should stop logging and close every queue and connection", async () => {
     getEnvConfigMock.mockReturnValue({
       JOBS_ENABLED: "true",

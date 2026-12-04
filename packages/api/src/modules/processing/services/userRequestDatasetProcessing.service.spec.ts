@@ -11,6 +11,9 @@ import {
 // Provider import
 import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJob.provider";
 
+// Util import
+import { logger } from "@shared/utils/logger";
+
 // Enum import
 import { DATASET_VISIBILITY } from "@modules/dataset/types/datasetVisibility.enum";
 import { FILE_PROVIDER_STATUS } from "@modules/file/types/fileProviderStatus.enum";
@@ -101,6 +104,8 @@ describe("Service: UserRequestDatasetProcessingService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn(),
     };
 
     datasetRepositoryMock = {
@@ -128,7 +133,7 @@ describe("Service: UserRequestDatasetProcessingService", () => {
 
     jobProviderMock = {
       initialization: Promise.resolve(),
-      add: vi.fn(),
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
 
@@ -168,6 +173,54 @@ describe("Service: UserRequestDatasetProcessingService", () => {
       "DispatchDatasetProcessingJob",
       { processing_ids: [processing.id] },
     );
+  });
+
+  it("should still return the new processing when its dispatch cannot be queued, leaving it to the periodic dispatch", async () => {
+    const { params } = seed();
+    const file = fileFactory.build({
+      public_url: "https://example.com/file.csv",
+      provider_status: FILE_PROVIDER_STATUS.READY,
+    });
+    vi.spyOn(File, "process").mockResolvedValueOnce(file);
+    const processing = processingFactory.build();
+    processingRepositoryMock.createOne.mockResolvedValueOnce(processing);
+    jobProviderMock.add.mockRejectedValueOnce(new Error("redis unavailable"));
+    const loggerError = vi
+      .spyOn(logger, "error")
+      .mockImplementation(() => logger);
+
+    const response = await userRequestDatasetProcessingService.execute({
+      user,
+      params,
+      language: "en",
+    });
+
+    expect(response).toBe(processing);
+    await vi.waitFor(() =>
+      expect(loggerError).toHaveBeenCalledWith(
+        `❎ Cannot queue the dispatch of processing ID ${processing.id}. redis unavailable`,
+      ),
+    );
+  });
+
+  it("should answer without waiting for the queue, so an unreachable queue never holds the request", async () => {
+    const { params } = seed();
+    const file = fileFactory.build({
+      public_url: "https://example.com/file.csv",
+      provider_status: FILE_PROVIDER_STATUS.READY,
+    });
+    vi.spyOn(File, "process").mockResolvedValueOnce(file);
+    const processing = processingFactory.build();
+    processingRepositoryMock.createOne.mockResolvedValueOnce(processing);
+    jobProviderMock.add.mockReturnValueOnce(new Promise(() => {}));
+
+    await expect(
+      userRequestDatasetProcessingService.execute({
+        user,
+        params,
+        language: "en",
+      }),
+    ).resolves.toBe(processing);
   });
 
   it("should throw when the dataset file is not available", async () => {

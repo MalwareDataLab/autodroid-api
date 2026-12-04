@@ -48,6 +48,7 @@ describe("Repository: PrismaProcessingRepository", () => {
       findMany: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
     };
     $queryRaw: ReturnType<typeof vi.fn>;
   };
@@ -67,6 +68,7 @@ describe("Repository: PrismaProcessingRepository", () => {
         findMany: vi.fn(),
         count: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn(),
       },
       $queryRaw: vi.fn(),
     };
@@ -352,6 +354,68 @@ describe("Repository: PrismaProcessingRepository", () => {
     expect(result).toEqual(
       expect.objectContaining({ status: PROCESSING_STATUS.RUNNING }),
     );
+  });
+
+  it.for([
+    [1, true],
+    [0, false],
+  ] as const)(
+    "should mark as reported only a processing not reported yet, answering %j updated rows as %j",
+    async ([count, expected]) => {
+      client.processing.updateMany.mockResolvedValueOnce({ count });
+
+      const result = await prismaProcessingRepository.markAsReported(
+        processing.id,
+      );
+
+      expect(result).toBe(expected);
+      expect(client.processing.updateMany).toHaveBeenCalledWith({
+        where: { id: processing.id, reported_at: null },
+        data: { reported_at: expect.any(Date) },
+      });
+    },
+  );
+
+  it("should update for a worker only a live processing held by no worker or by that worker and still in the status it read, then return it", async () => {
+    client.processing.updateMany.mockResolvedValueOnce({ count: 1 });
+    client.processing.findMany.mockResolvedValueOnce([processing]);
+    vi.spyOn(File, "processAnyNested").mockResolvedValueOnce([processing]);
+
+    const result = await prismaProcessingRepository.updateOneForWorker(
+      {
+        id: processing.id,
+        worker_id: "worker-id",
+        status: PROCESSING_STATUS.RUNNING,
+      },
+      { status: PROCESSING_STATUS.SUCCEEDED },
+    );
+
+    expect(client.processing.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: processing.id,
+        archived_at: null,
+        status: PROCESSING_STATUS.RUNNING,
+        OR: [{ worker_id: null }, { worker_id: "worker-id" }],
+      },
+      data: { status: PROCESSING_STATUS.SUCCEEDED },
+    });
+    expect(result).toBe(processing);
+  });
+
+  it("should answer null and read nothing when no processing matched the update for a worker", async () => {
+    client.processing.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    const result = await prismaProcessingRepository.updateOneForWorker(
+      {
+        id: processing.id,
+        worker_id: "worker-id",
+        status: PROCESSING_STATUS.RUNNING,
+      },
+      { status: PROCESSING_STATUS.SUCCEEDED },
+    );
+
+    expect(result).toBeNull();
+    expect(client.processing.findMany).not.toHaveBeenCalled();
   });
 
   it("should throw instead of updating when the record is absent", async () => {

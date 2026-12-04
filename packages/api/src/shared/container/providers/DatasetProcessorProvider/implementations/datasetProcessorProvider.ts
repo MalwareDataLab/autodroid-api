@@ -1,5 +1,8 @@
 import { inject, injectable } from "tsyringe";
 
+// i18n import
+import { t } from "@shared/i18n";
+
 // Configuration import
 import { getWorkerConfig } from "@config/worker";
 
@@ -12,6 +15,7 @@ import { IWebsocketProvider } from "@shared/container/providers/WebsocketProvide
 import { IDatasetProcessorProvider } from "../models/IDatasetProcessor.provider";
 
 // Util import
+import { validateAndParseProcessingParameters } from "@modules/processing/utils/validateAndParseProcessingParameters.util";
 import { validateProcessor } from "@modules/processor/utils/validateProcessor.util";
 import { logger } from "@shared/utils/logger";
 
@@ -27,11 +31,13 @@ import { SORT_ORDER } from "@modules/sorting/types/sortOrder.enum";
 import {
   IDispatchProcessesDTO,
   IDispatchedProcessesDTO,
+  IRejectedProcessingDTO,
 } from "../types/IDatasetProcessor.dto";
 
 // Entity import
 import { File } from "@modules/file/entities/file.entity";
 import { Processing } from "@modules/processing/entities/processing.entity";
+import { ProcessingParameter } from "@modules/processing/entities/processingParameter.entity";
 import { Worker } from "@modules/worker/entities/worker.entity";
 
 // Repository import
@@ -39,6 +45,19 @@ import {
   IProcessingRepository,
   IWorkerRepository,
 } from "@shared/container/repositories";
+
+const isStoredAsProcessorReadsIt = ({
+  stored,
+  configuration,
+}: {
+  stored: ProcessingParameter[];
+  configuration: ProcessingParameter[];
+}) =>
+  configuration.length === stored.length &&
+  configuration.every(
+    ({ key, value }, index) =>
+      stored[index].key === key && stored[index].value === value,
+  );
 
 @injectable()
 class DatasetProcessorProvider implements IDatasetProcessorProvider {
@@ -255,6 +274,71 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
     return result;
   }
 
+  private readConfigurationAsProcessorReadsIt(processing: Processing) {
+    try {
+      return validateAndParseProcessingParameters({
+        parameters: (processing.configuration as ProcessingParameter[]).map(
+          ({ key, value }) => ({ name: key, value }),
+        ),
+        processor: processing.processor,
+        t,
+      });
+    } catch (error) {
+      throw AppError.isInstance(error)
+        ? error
+        : new AppError({
+            key: "@dataset_processor_provider_dispatch_process/UNREADABLE_PARAMETERS",
+            message: "The stored parameters of this run cannot be read.",
+          });
+    }
+  }
+
+  private async rejectProcessesThatNoLongerFit(processes: Processing[]) {
+    const readProcesses: {
+      processing: Processing;
+      configuration: ProcessingParameter[];
+    }[] = [];
+    const rejected: IRejectedProcessingDTO[] = [];
+
+    processes.forEach(processing => {
+      try {
+        readProcesses.push({
+          processing,
+          configuration: this.readConfigurationAsProcessorReadsIt(processing),
+        });
+      } catch (error) {
+        rejected.push({ processing, message: (error as AppError).message });
+      }
+    });
+
+    const storedProcesses = await Promise.all(
+      readProcesses.map(async ({ processing, configuration }) => {
+        if (
+          isStoredAsProcessorReadsIt({
+            stored: processing.configuration as ProcessingParameter[],
+            configuration,
+          })
+        )
+          return [processing];
+
+        try {
+          await this.processingRepository.updateOne(
+            { id: processing.id },
+            { configuration },
+          );
+          return [processing];
+        } catch (error) {
+          logger.error(
+            `❎ Cannot store the parameters of processing ID ${processing.id}. ${(error as Error).message}`,
+          );
+          return [];
+        }
+      }),
+    );
+
+    return { dispatchable: storedProcesses.flat(), rejected };
+  }
+
   private async dispatchProcessToWorker(params: {
     worker_id: string;
     processing_id: string;
@@ -333,15 +417,22 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
 
       await acquisition;
 
+      const updatedProcessing =
+        await this.processingRepository.updateOneForWorker(
+          { id: processing.id, worker_id: worker.id },
+          { worker_id: worker.id },
+        );
+
+      if (!updatedProcessing)
+        throw new AppError({
+          key: "@dataset_processor_provider_dispatch_process/PROCESSING_ALREADY_ASSIGNED",
+          message: "Processing already assigned to another worker.",
+        });
+
       const load = await this.inMemoryDatabaseProvider.connection.hincrby(
         this.workerJobsKey,
         worker.id,
         1,
-      );
-
-      const updatedProcessing = await this.processingRepository.updateOne(
-        { id: processing.id },
-        { worker_id: worker.id },
       );
 
       logger.info(
@@ -352,10 +443,10 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
     } catch (error: any) {
       const isAppError = AppError.isInstance(error);
       await this.processingRepository
-        .updateOne(
-          { id: processing.id },
+        .updateOneForWorker(
+          { id: processing.id, worker_id: worker.id },
           {
-            attempts: processing.attempts || 0 + 1,
+            attempts: (processing.attempts || 0) + 1,
             message: isAppError ? error.message : "An error occurred.",
           },
         )
@@ -384,7 +475,7 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
 
     if (processes.length === 0) {
       logger.info("🆗 No processes to dispatch.");
-      return { dispatched: [], failed: [], skipped: [] };
+      return { dispatched: [], failed: [], skipped: [], rejected: [] };
     }
 
     const workerJobCounts = await this.getWorkerJobCounts();
@@ -417,12 +508,15 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
         message: "All workers are busy.",
       });
 
+    const { dispatchable, rejected } =
+      await this.rejectProcessesThatNoLongerFit(processes);
+
     const successfullyDispatched: Processing[] = [];
     const failedToDispatch: Processing[] = [];
 
     await Promise.all(
       Array.from({ length: totalAvailableSlots }, async () => {
-        const processing = processes.shift();
+        const processing = dispatchable.shift();
         if (!processing) return;
 
         const selectedWorkerId = Object.keys(availableWorkerCounts)
@@ -460,7 +554,8 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
     return {
       dispatched: successfullyDispatched,
       failed: failedToDispatch,
-      skipped: processes,
+      skipped: dispatchable,
+      rejected,
     };
   }
 }

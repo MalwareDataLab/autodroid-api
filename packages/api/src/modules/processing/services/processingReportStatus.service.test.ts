@@ -7,6 +7,9 @@ import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJo
 // Enum import
 import { PROCESSING_STATUS } from "@modules/processing/types/processingStatus.enum";
 
+// Repository import
+import { IProcessingRepository } from "../repositories/IProcessing.repository";
+
 // Factory import
 import { userFactory } from "@modules/user/entities/factories/user.factory";
 import { processingFactory } from "../entities/factories/processing.factory";
@@ -19,7 +22,7 @@ describe("Service: ProcessingReportStatusService", () => {
   let jobProviderAdd: ReturnType<typeof vi.fn>;
 
   beforeEach(context => {
-    jobProviderAdd = vi.fn();
+    jobProviderAdd = vi.fn().mockResolvedValue(undefined);
     context.container.registerInstance<IJobProvider>("JobProvider", {
       initialization: Promise.resolve(),
       add: jobProviderAdd,
@@ -128,5 +131,71 @@ describe("Service: ProcessingReportStatusService", () => {
     expect(jobProviderAdd).toHaveBeenCalledOnce();
     const [, payload] = jobProviderAdd.mock.calls[0];
     expect(payload.subject).not.toMatch(/sucesso|success/i);
+  });
+
+  it("should record the report and send the notification only once when the result is reported twice", async context => {
+    const processingRepository: IProcessingRepository =
+      context.container.resolve("ProcessingRepository");
+    const user = await userFactory.create({ notifications_enabled: true });
+    const processing = await processingFactory.create(
+      {
+        status: PROCESSING_STATUS.SUCCEEDED,
+        reported_at: null,
+      },
+      { associations: { user } },
+    );
+
+    await processingReportStatusService.execute({
+      processing_id: processing.id,
+    });
+    await processingReportStatusService.execute({
+      processing_id: processing.id,
+    });
+
+    expect(jobProviderAdd).toHaveBeenCalledOnce();
+    const reportedProcessing = await processingRepository.findOne({
+      id: processing.id,
+    });
+    expect(reportedProcessing?.reported_at).toBeInstanceOf(Date);
+  });
+
+  it("should answer and keep the processing reported when queueing the notification fails", async context => {
+    const processingRepository: IProcessingRepository =
+      context.container.resolve("ProcessingRepository");
+    const user = await userFactory.create({ notifications_enabled: true });
+    const processing = await processingFactory.create(
+      { status: PROCESSING_STATUS.FAILED, reported_at: null },
+      { associations: { user } },
+    );
+    jobProviderAdd.mockRejectedValueOnce(new Error("redis unavailable"));
+
+    await expect(
+      processingReportStatusService.execute({ processing_id: processing.id }),
+    ).resolves.toBeUndefined();
+
+    expect(jobProviderAdd).toHaveBeenCalledOnce();
+    const reportedProcessing = await processingRepository.findOne({
+      id: processing.id,
+    });
+    expect(reportedProcessing?.reported_at).toBeInstanceOf(Date);
+  });
+
+  it("should send the notification only once when the result is reported twice at the same time", async () => {
+    const user = await userFactory.create({ notifications_enabled: true });
+    const processing = await processingFactory.create(
+      {
+        status: PROCESSING_STATUS.SUCCEEDED,
+        reported_at: null,
+      },
+      { associations: { user } },
+    );
+
+    await Promise.all([
+      processingReportStatusService.execute({ processing_id: processing.id }),
+      processingReportStatusService.execute({ processing_id: processing.id }),
+      processingReportStatusService.execute({ processing_id: processing.id }),
+    ]);
+
+    expect(jobProviderAdd).toHaveBeenCalledOnce();
   });
 });

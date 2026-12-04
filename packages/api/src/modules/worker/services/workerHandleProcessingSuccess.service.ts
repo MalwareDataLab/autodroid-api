@@ -6,6 +6,9 @@ import { AppError } from "@shared/errors/AppError";
 // Provider import
 import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJob.provider";
 
+// Util import
+import { isProcessingAvailableToWorker } from "../utils/isProcessingAvailableToWorker.util";
+
 // Enum import
 import { FILE_PROVIDER_STATUS } from "@modules/file/types/fileProviderStatus.enum";
 import { PROCESSING_STATUS } from "@modules/processing/types/processingStatus.enum";
@@ -51,7 +54,7 @@ class WorkerHandleProcessingSuccessService {
       id: processing_id,
     });
 
-    if (!processing)
+    if (!isProcessingAvailableToWorker(processing, worker))
       throw new AppError({
         key: "@worker_handle_processing_success_service/PROCESSING_NOT_FOUND",
         message: "Processing not found.",
@@ -86,17 +89,21 @@ class WorkerHandleProcessingSuccessService {
         });
     });
 
-    const updatedProcessing = await this.processingRepository.updateOne(
-      { id: processing_id },
-      {
-        verified_at: new Date(),
-        started_at: processing.started_at || new Date(),
-        finished_at: new Date(),
+    const updatedProcessing =
+      await this.processingRepository.updateOneForWorker(
+        { id: processing_id, worker_id: worker.id, status: processing.status },
+        {
+          verified_at: new Date(),
+          started_at: processing.started_at || new Date(),
+          finished_at: new Date(),
 
-        worker_id: worker.id,
-        status: PROCESSING_STATUS.SUCCEEDED,
-      },
-    );
+          worker_id: worker.id,
+          status: PROCESSING_STATUS.SUCCEEDED,
+          ...(processing.status !== PROCESSING_STATUS.SUCCEEDED && {
+            reported_at: null,
+          }),
+        },
+      );
 
     if (!updatedProcessing)
       throw new AppError({

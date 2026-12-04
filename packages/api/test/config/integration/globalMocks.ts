@@ -48,7 +48,7 @@ const setupGlobalMocks = () => {
 
   container.registerInstance<IJobProvider>("JobProvider", {
     initialization: Promise.resolve(),
-    add: vi.fn(),
+    add: vi.fn().mockResolvedValue(undefined),
     close: vi.fn(async () => undefined),
   });
 

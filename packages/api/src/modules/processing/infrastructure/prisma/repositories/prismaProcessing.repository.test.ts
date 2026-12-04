@@ -29,6 +29,7 @@ import { fileFactory } from "@modules/file/entities/factories/file.factory";
 import { processingFactory } from "@modules/processing/entities/factories/processing.factory";
 import { processorFactory } from "@modules/processor/entities/factories/processor.factory";
 import { userFactory } from "@modules/user/entities/factories/user.factory";
+import { workerFactory } from "@modules/worker/entities/factories/worker.factory";
 
 describe("Repository: PrismaProcessingRepository", () => {
   let repository: IProcessingRepository;
@@ -339,6 +340,176 @@ describe("Repository: PrismaProcessingRepository", () => {
         { visibility: PROCESSING_VISIBILITY.PUBLIC },
       ),
     ).rejects.toThrowError("No such record.");
+  });
+
+  it("should mark a processing as reported only once, even when marked at the same time", async () => {
+    const processing = await processingFactory.create(
+      { reported_at: null },
+      { associations: { user, dataset, processor } },
+    );
+
+    const results = await Promise.all([
+      repository.markAsReported(processing.id),
+      repository.markAsReported(processing.id),
+      repository.markAsReported(processing.id),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const reported = await repository.findOne({ id: processing.id });
+    expect(reported?.reported_at).toBeInstanceOf(Date);
+    await expect(repository.markAsReported(processing.id)).resolves.toBe(false);
+  });
+
+  it("should not mark a processing that does not exist as reported", async () => {
+    await expect(repository.markAsReported(faker.string.uuid())).resolves.toBe(
+      false,
+    );
+  });
+
+  const createRunningProcessing = async (worker_id: string | null) => {
+    const processing = await processingFactory.create(
+      { status: PROCESSING_STATUS.RUNNING },
+      { associations: { user, dataset, processor } },
+    );
+    await repository.updateOne({ id: processing.id }, { worker_id });
+    return processing;
+  };
+
+  it.for(["no worker", "the worker itself"] as const)(
+    "should update for a worker a processing held by %s and still in the status it read",
+    async (holder, { expect: assert }) => {
+      const worker = await workerFactory.create();
+      const processing = await createRunningProcessing(
+        holder === "no worker" ? null : worker.id,
+      );
+
+      const updated = await repository.updateOneForWorker(
+        {
+          id: processing.id,
+          worker_id: worker.id,
+          status: PROCESSING_STATUS.RUNNING,
+        },
+        { worker_id: worker.id, status: PROCESSING_STATUS.SUCCEEDED },
+      );
+
+      assert(updated).toEqual(
+        expect.objectContaining({
+          id: processing.id,
+          worker_id: worker.id,
+          status: PROCESSING_STATUS.SUCCEEDED,
+        }),
+      );
+    },
+  );
+
+  it("should not update for a worker a processing another worker holds, and leave it unchanged", async () => {
+    const worker = await workerFactory.create();
+    const otherWorker = await workerFactory.create();
+    const processing = await createRunningProcessing(otherWorker.id);
+
+    const updated = await repository.updateOneForWorker(
+      {
+        id: processing.id,
+        worker_id: worker.id,
+        status: PROCESSING_STATUS.RUNNING,
+      },
+      { worker_id: worker.id, status: PROCESSING_STATUS.FAILED },
+    );
+
+    expect(updated).toBeNull();
+    expect(await repository.findOne({ id: processing.id })).toEqual(
+      expect.objectContaining({
+        worker_id: otherWorker.id,
+        status: PROCESSING_STATUS.RUNNING,
+      }),
+    );
+  });
+
+  it("should not update for a worker a processing whose status changed since it was read", async () => {
+    const worker = await workerFactory.create();
+    const processing = await createRunningProcessing(worker.id);
+    await repository.updateOne(
+      { id: processing.id },
+      { status: PROCESSING_STATUS.SUCCEEDED },
+    );
+
+    const updated = await repository.updateOneForWorker(
+      {
+        id: processing.id,
+        worker_id: worker.id,
+        status: PROCESSING_STATUS.RUNNING,
+      },
+      { status: PROCESSING_STATUS.FAILED },
+    );
+
+    expect(updated).toBeNull();
+    expect(await repository.findOne({ id: processing.id })).toEqual(
+      expect.objectContaining({ status: PROCESSING_STATUS.SUCCEEDED }),
+    );
+  });
+
+  it("should not update for a worker an archived or missing processing", async () => {
+    const worker = await workerFactory.create();
+    const processing = await createRunningProcessing(worker.id);
+    await repository.deleteOne({ id: processing.id });
+
+    const results = await Promise.all(
+      [processing.id, faker.string.uuid()].map(id =>
+        repository.updateOneForWorker(
+          { id, worker_id: worker.id, status: PROCESSING_STATUS.RUNNING },
+          { status: PROCESSING_STATUS.FAILED },
+        ),
+      ),
+    );
+
+    expect(results).toEqual([null, null]);
+  });
+
+  it("should assign a processing to a worker whatever its status when no status is given, but never take it from another worker", async () => {
+    const worker = await workerFactory.create();
+    const otherWorker = await workerFactory.create();
+    const unassigned = await createRunningProcessing(null);
+    const heldByOther = await createRunningProcessing(otherWorker.id);
+
+    const results = await Promise.all(
+      [unassigned, heldByOther].map(processing =>
+        repository.updateOneForWorker(
+          { id: processing.id, worker_id: worker.id },
+          { worker_id: worker.id },
+        ),
+      ),
+    );
+
+    expect(results[0]?.worker_id).toBe(worker.id);
+    expect(results[1]).toBeNull();
+    expect((await repository.findOne({ id: heldByOther.id }))?.worker_id).toBe(
+      otherWorker.id,
+    );
+  });
+
+  it("should let only one of two workers claim a processing no worker holds when both claim it at the same time", async () => {
+    const firstWorker = await workerFactory.create();
+    const secondWorker = await workerFactory.create();
+    const processing = await createRunningProcessing(null);
+
+    const results = await Promise.all(
+      [firstWorker, secondWorker].map(worker =>
+        repository.updateOneForWorker(
+          {
+            id: processing.id,
+            worker_id: worker.id,
+            status: PROCESSING_STATUS.RUNNING,
+          },
+          { worker_id: worker.id },
+        ),
+      ),
+    );
+
+    const claims = results.filter(result => result !== null);
+    expect(claims).toHaveLength(1);
+    expect((await repository.findOne({ id: processing.id }))?.worker_id).toBe(
+      claims[0]?.worker_id,
+    );
   });
 
   it("should archive one processing on delete", async () => {

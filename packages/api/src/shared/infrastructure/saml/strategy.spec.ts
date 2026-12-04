@@ -518,12 +518,40 @@ describe("SAML: SamlFederationManager", () => {
       expect(manager.getCustomTokenFromSession(req)).toBeNull();
     });
 
+    it.for([
+      [60 * 60 * 1000 - 1, "token"],
+      [60 * 60 * 1000, "token"],
+      [60 * 60 * 1000 + 1, null],
+      [60 * 60 * 1000 + 1000, null],
+    ] as const)(
+      "should give a stored token %j milliseconds later as %j, because it lasts one hour",
+      async ([elapsedMilliseconds, expectedToken]) => {
+        const manager = await createManager();
+        h.resolveFn.mockReturnValue({
+          execute: vi.fn().mockResolvedValue({ customToken: "token" }),
+        });
+        const req: any = { session: {} };
+        vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00.000Z") });
+
+        try {
+          await manager.storeCustomTokenInSession(req, { uid: "uid-1" } as any);
+          vi.setSystemTime(Date.now() + elapsedMilliseconds);
+
+          expect(manager.getCustomTokenFromSession(req, "uid-1")).toBe(
+            expectedToken,
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
     it("should return null and register a mismatch when the user id does not match", async () => {
       const manager = await createManager();
       const req: any = {
         session: {
           customToken: "token",
-          tokenExpiresAt: Date.now(),
+          tokenExpiresAt: Date.now() + 60_000,
           userId: "uid-1",
         },
       };
@@ -536,7 +564,7 @@ describe("SAML: SamlFederationManager", () => {
       const req: any = {
         session: {
           customToken: "token",
-          tokenExpiresAt: Date.now(),
+          tokenExpiresAt: Date.now() + 60_000,
           userId: "uid-1",
         },
       };
@@ -552,7 +580,7 @@ describe("SAML: SamlFederationManager", () => {
       const req: any = {
         session: {
           customToken: "token",
-          tokenExpiresAt: Date.now(),
+          tokenExpiresAt: Date.now() + 60_000,
           userId: "uid-1",
         },
       };

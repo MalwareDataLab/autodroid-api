@@ -13,7 +13,7 @@ const MCP_FILE_UPLOAD_SELECTION =
   "id filename mime_type size provider_status upload_url upload_url_expires_at";
 
 const PROCESSOR_PARAMETER_SELECTION =
-  "sequence name description type is_required default_value";
+  "sequence name description type is_required default_value options true_value false_value";
 
 const MCP_PROCESSOR_SELECTION = `id name version visibility configuration { parameters { ${PROCESSOR_PARAMETER_SELECTION} } }`;
 

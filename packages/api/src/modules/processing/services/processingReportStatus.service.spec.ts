@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, Mocked, vi } from "vitest";
 // Provider import
 import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJob.provider";
 
+// Util import
+import { logger } from "@shared/utils/logger";
+
 // Enum import
 import { PROCESSING_STATUS } from "@modules/processing/types/processingStatus.enum";
 
@@ -35,11 +38,13 @@ describe("Service: ProcessingReportStatusService", () => {
       deleteOne: vi.fn(),
       getOneEstimatedExecutionTime: vi.fn(),
       getManyEstimatedExecutionTimes: vi.fn(),
+      updateOneForWorker: vi.fn(),
+      markAsReported: vi.fn().mockResolvedValue(true),
     };
 
     jobProviderMock = {
       initialization: Promise.resolve(),
-      add: vi.fn(),
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn(),
     };
 
@@ -95,6 +100,22 @@ describe("Service: ProcessingReportStatusService", () => {
     expect(jobProviderMock.add).not.toHaveBeenCalled();
   });
 
+  it("should return without sending notification when another report already marked it", async () => {
+    const user = userFactory.build({ notifications_enabled: true });
+    const processing = processingFactory.build(
+      { reported_at: null },
+      { associations: { user } },
+    );
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    processingRepositoryMock.markAsReported.mockResolvedValueOnce(false);
+
+    await processingReportStatusService.execute({
+      processing_id: processing.id,
+    });
+
+    expect(jobProviderMock.add).not.toHaveBeenCalled();
+  });
+
   it("should send a success notification when the processing succeeded", async () => {
     const user = userFactory.build({
       notifications_enabled: true,
@@ -117,6 +138,66 @@ describe("Service: ProcessingReportStatusService", () => {
         to: [{ email: user.email, name: user.name }],
       }),
     );
+  });
+
+  it("should answer without failing and log when the notification cannot be queued", async () => {
+    const user = userFactory.build({ notifications_enabled: true });
+    const processing = processingFactory.build(
+      { reported_at: null, status: PROCESSING_STATUS.SUCCEEDED },
+      { associations: { user } },
+    );
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    jobProviderMock.add.mockRejectedValueOnce(new Error("redis unavailable"));
+    const loggerError = vi
+      .spyOn(logger, "error")
+      .mockImplementation(() => logger);
+
+    await expect(
+      processingReportStatusService.execute({ processing_id: processing.id }),
+    ).resolves.toBeUndefined();
+
+    await vi.waitFor(() =>
+      expect(loggerError).toHaveBeenCalledWith(
+        `❎ Cannot queue the report of processing ID ${processing.id}. redis unavailable`,
+      ),
+    );
+    expect(processingRepositoryMock.updateOne).not.toHaveBeenCalled();
+  });
+
+  it("should answer without waiting for the queue, so an unreachable queue never holds a worker or user request", async () => {
+    const user = userFactory.build({ notifications_enabled: true });
+    const processing = processingFactory.build(
+      { reported_at: null, status: PROCESSING_STATUS.SUCCEEDED },
+      { associations: { user } },
+    );
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    jobProviderMock.add.mockReturnValueOnce(new Promise(() => {}));
+
+    await expect(
+      processingReportStatusService.execute({ processing_id: processing.id }),
+    ).resolves.toBeUndefined();
+    expect(jobProviderMock.add).toHaveBeenCalledOnce();
+  });
+
+  it("should leave the processing unreported when its notification cannot be composed, so a later report sends it", async () => {
+    const user = userFactory.build({ notifications_enabled: true });
+    const processing = processingFactory.build(
+      { reported_at: null, status: PROCESSING_STATUS.SUCCEEDED },
+      { associations: { user } },
+    );
+    processingRepositoryMock.findOne.mockResolvedValueOnce(processing);
+    Object.defineProperty(processing.user, "email", {
+      get: () => {
+        throw new Error("notification cannot be composed");
+      },
+    });
+
+    await expect(
+      processingReportStatusService.execute({ processing_id: processing.id }),
+    ).rejects.toThrowError("notification cannot be composed");
+
+    expect(processingRepositoryMock.markAsReported).not.toHaveBeenCalled();
+    expect(jobProviderMock.add).not.toHaveBeenCalled();
   });
 
   it("should send a failure notification when the processing did not succeed", async () => {
