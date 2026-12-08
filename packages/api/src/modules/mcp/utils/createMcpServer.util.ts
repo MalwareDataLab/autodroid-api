@@ -1,5 +1,10 @@
 import util from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type {
+  ServerNotification,
+  ServerRequest,
+} from "@modelcontextprotocol/sdk/types.js";
 import * as Sentry from "@sentry/node";
 import { z } from "zod";
 
@@ -16,7 +21,10 @@ import { listMcpToolsFor } from "@modules/mcp/utils/mcpToolScopes.util";
 import { logger } from "@shared/utils/logger";
 
 // Constant import
-import { MCP_SERVER_NAME } from "@modules/mcp/constants/mcp.constant";
+import {
+  MCP_PROGRESS_INTERVAL_MS,
+  MCP_SERVER_NAME,
+} from "@modules/mcp/constants/mcp.constant";
 
 // DTO import
 import { IMcpToolDefinition } from "@modules/mcp/types/IMcpToolDefinition.dto";
@@ -46,6 +54,25 @@ const toToolTitle = (name: string): string => {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
+const reportProgressUntilStopped = ({
+  _meta,
+  sendNotification,
+}: RequestHandlerExtra<ServerRequest, ServerNotification>): (() => void) => {
+  const progressToken = _meta?.progressToken;
+  if (progressToken === undefined) return () => undefined;
+
+  let progress = 0;
+  const interval = setInterval(() => {
+    progress += 1;
+    sendNotification({
+      method: "notifications/progress",
+      params: { progressToken, progress },
+    }).catch(() => undefined);
+  }, MCP_PROGRESS_INTERVAL_MS);
+
+  return () => clearInterval(interval);
+};
+
 const createMcpServer = ({
   session,
   executeOperation,
@@ -66,7 +93,11 @@ const createMcpServer = ({
         inputSchema: inputSchemaOf(tool),
         annotations: tool.annotations,
       },
-      async (input: Record<string, any>) => {
+      async (
+        input: Record<string, any>,
+        extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
+      ) => {
+        const stopProgress = reportProgressUntilStopped(extra);
         try {
           const data = await executeOperation({
             document: tool.document,
@@ -105,6 +136,8 @@ const createMcpServer = ({
               { type: "text" as const, text: "Internal server error." },
             ],
           };
+        } finally {
+          stopProgress();
         }
       },
     );
