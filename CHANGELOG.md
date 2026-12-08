@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/MalwareDataLab/autodroid-api/compare/v0.11.0...v0.12.0) (2026-12-08)
+
+
+### Features
+
+* **processing:** wait for a run to finish and dispatch as soon as a slot frees ([f419d42](https://github.com/MalwareDataLab/autodroid-api/commit/f419d42c28fb8602900347a37832b346faa28cd1))
+
 ## [0.11.0](https://github.com/MalwareDataLab/autodroid-api/compare/v0.10.0...v0.11.0) (2026-12-04)
 
 
