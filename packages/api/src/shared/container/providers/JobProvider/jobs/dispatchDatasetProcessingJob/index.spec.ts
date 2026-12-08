@@ -48,6 +48,14 @@ describe("Job: DispatchDatasetProcessingJob", () => {
     dispatchDatasetProcessingJob = new DispatchDatasetProcessingJob();
   });
 
+  it("should retry every 5 seconds for 24 hours, keeping only the latest failure", () => {
+    expect(dispatchDatasetProcessingJob.jobOptions).toEqual({
+      attempts: 17280,
+      backoff: { type: "fixed", delay: 5000 },
+      stackTraceLimit: 1,
+    });
+  });
+
   it("should dispatch the processes and report the outcome of each group", async () => {
     datasetProcessorProvider.dispatchNotStartedProcesses.mockResolvedValueOnce({
       dispatched: [processingFactory.build(), processingFactory.build()],
@@ -161,7 +169,7 @@ describe("Job: DispatchDatasetProcessingJob", () => {
 
   it("should not fail the processes while attempts remain", async () => {
     await dispatchDatasetProcessingJob.onFailed(
-      buildJob(["processing-1"], 1439),
+      buildJob(["processing-1"], 17279),
       new Error("worker is unreachable"),
     );
 
@@ -170,27 +178,27 @@ describe("Job: DispatchDatasetProcessingJob", () => {
 
   it("should fail the single process once the attempts are exhausted", async () => {
     await dispatchDatasetProcessingJob.onFailed(
-      buildJob(["processing-1"], 1440),
+      buildJob(["processing-1"], 17280),
       new Error("worker is unreachable"),
     );
 
     expect(processingHandleFailureService.execute).toHaveBeenCalledWith({
       processing_ids: ["processing-1"],
       message:
-        "Fail to dispatch processing processing-1 after 1440 attempts. worker is unreachable",
+        "Fail to dispatch processing processing-1 after 17280 attempts. worker is unreachable",
     });
   });
 
   it("should fail every process counting the remaining ones once the attempts are exhausted", async () => {
     await dispatchDatasetProcessingJob.onFailed(
-      buildJob(["processing-1", "processing-2", "processing-3"], 1441),
+      buildJob(["processing-1", "processing-2", "processing-3"], 17281),
       new Error("worker is unreachable"),
     );
 
     expect(processingHandleFailureService.execute).toHaveBeenCalledWith({
       processing_ids: ["processing-1", "processing-2", "processing-3"],
       message:
-        "Fail to dispatch processing processing-1 and 2 more after 1441 attempts. worker is unreachable",
+        "Fail to dispatch processing processing-1 and 2 more after 17281 attempts. worker is unreachable",
     });
   });
 });

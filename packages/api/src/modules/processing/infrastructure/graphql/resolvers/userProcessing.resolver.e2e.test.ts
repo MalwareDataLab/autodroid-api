@@ -369,6 +369,310 @@ describe("E2E: UserProcessingResolver", () => {
     expect(response.body.data).toBeNull();
   });
 
+  describe("waiting for a processing", () => {
+    const USER_PROCESSING_WAIT_QUERY = gql`
+      query UserProcessingWait($processing_id: String!, $timeout_seconds: Int) {
+        userProcessingWait(
+          processing_id: $processing_id
+          timeout_seconds: $timeout_seconds
+        ) {
+          id
+          status
+          visibility
+          user_id
+        }
+      }
+    `;
+
+    it("should return a processing that already finished at once", async context => {
+      const { user, processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        status: PROCESSING_STATUS.SUCCEEDED,
+      });
+      const startedAt = performance.now();
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: processing.id, timeout_seconds: 90 },
+        });
+
+      expect(performance.now() - startedAt).toBeLessThan(10000);
+      expect(response.status).toBe(200);
+      expect(response.body.errors).toBeUndefined();
+      expect(response.body.data.userProcessingWait).toEqual({
+        id: processing.id,
+        status: PROCESSING_STATUS.SUCCEEDED,
+        visibility: PROCESSING_VISIBILITY.PRIVATE,
+        user_id: user.id,
+      });
+    });
+
+    const ALIASED_WAITS_QUERY = (aliases: string[]) =>
+      `query AliasedWaits($processing_id: String!) { ${aliases
+        .map(
+          alias =>
+            `${alias}: userProcessingWait(processing_id: $processing_id, timeout_seconds: 1) { id status }`,
+        )
+        .join(" ")} }`;
+
+    it("should answer five waits of a user sent in one request with aliases", async context => {
+      const { processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        status: PROCESSING_STATUS.RUNNING,
+        started_at: new Date(),
+      });
+      const aliases = ["w1", "w2", "w3", "w4", "w5"];
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: ALIASED_WAITS_QUERY(aliases),
+          variables: { processing_id: processing.id },
+        });
+
+      expect(response.body.errors).toBeUndefined();
+      expect(response.body.data).toEqual(
+        Object.fromEntries(
+          aliases.map(alias => [
+            alias,
+            { id: processing.id, status: PROCESSING_STATUS.RUNNING },
+          ]),
+        ),
+      );
+    });
+
+    it("should refuse the sixth wait of a user sent in one request with aliases", async context => {
+      const { processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        status: PROCESSING_STATUS.RUNNING,
+        started_at: new Date(),
+      });
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: ALIASED_WAITS_QUERY(["w1", "w2", "w3", "w4", "w5", "w6"]),
+          variables: { processing_id: processing.id },
+        });
+
+      expect(response.body.data).toBeNull();
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          message:
+            "You are already waiting for 5 processing runs. Wait until one of them returns, then try again.",
+          path: ["w6"],
+          extensions: { code: "@user_processing_wait_service/TOO_MANY_WAITS" },
+        }),
+      ]);
+    });
+
+    it("should return a processing as soon as it finishes during the wait", async context => {
+      const { user, processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        status: PROCESSING_STATUS.RUNNING,
+        started_at: new Date(),
+      });
+      const startedAt = performance.now();
+
+      const waiting = context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: processing.id, timeout_seconds: 10 },
+        })
+        .then(response => response);
+      await new Promise(resolve => {
+        setTimeout(resolve, 1500);
+      });
+      await context.repositories.ProcessingRepository.updateOne(
+        { id: processing.id },
+        { status: PROCESSING_STATUS.SUCCEEDED, finished_at: new Date() },
+      );
+      const response = await waiting;
+
+      expect(performance.now() - startedAt).toBeLessThan(4000);
+      expect(response.status).toBe(200);
+      expect(response.body.errors).toBeUndefined();
+      expect(response.body.data.userProcessingWait).toEqual({
+        id: processing.id,
+        status: PROCESSING_STATUS.SUCCEEDED,
+        visibility: PROCESSING_VISIBILITY.PRIVATE,
+        user_id: user.id,
+      });
+    });
+
+    it("should return the current state of a processing still running when the timeout ends", async context => {
+      const { user, processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        status: PROCESSING_STATUS.RUNNING,
+        started_at: new Date(),
+      });
+      const startedAt = performance.now();
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: processing.id, timeout_seconds: 1 },
+        });
+
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(1000);
+      expect(performance.now() - startedAt).toBeLessThan(3000);
+      expect(response.status).toBe(200);
+      expect(response.body.errors).toBeUndefined();
+      expect(response.body.data.userProcessingWait).toEqual({
+        id: processing.id,
+        status: PROCESSING_STATUS.RUNNING,
+        visibility: PROCESSING_VISIBILITY.PRIVATE,
+        user_id: user.id,
+      });
+    });
+
+    it("should return a PUBLIC processing owned by another user", async context => {
+      const { processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        owned: false,
+        visibility: PROCESSING_VISIBILITY.PUBLIC,
+        status: PROCESSING_STATUS.FAILED,
+      });
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: processing.id },
+        });
+
+      expect(response.body.errors).toBeUndefined();
+      expect(response.body.data.userProcessingWait).toEqual({
+        id: processing.id,
+        status: PROCESSING_STATUS.FAILED,
+        visibility: PROCESSING_VISIBILITY.PUBLIC,
+        user_id: processing.user_id,
+      });
+    });
+
+    it("should return an error waiting for a private processing owned by another user", async context => {
+      const { processing } = await seedOwnedProcessing({
+        email: context.userSession.email,
+        owned: false,
+        visibility: PROCESSING_VISIBILITY.PRIVATE,
+        status: PROCESSING_STATUS.SUCCEEDED,
+      });
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: processing.id },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          extensions: { code: "@processing_guard/PROCESSOR_NOT_PUBLIC" },
+        }),
+      ]);
+      expect(response.body.data).toBeNull();
+    });
+
+    it("should let an admin wait for a private processing owned by another user", async context => {
+      await userFactory.create({ email: context.adminSession.email });
+      const { processing } = await seedOwnedProcessing({
+        email: faker.internet.email(),
+        owned: false,
+        visibility: PROCESSING_VISIBILITY.PRIVATE,
+        status: PROCESSING_STATUS.CANCELLED,
+      });
+
+      const response = await context
+        .adminAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: processing.id, timeout_seconds: 90 },
+        });
+
+      expect(response.body.errors).toBeUndefined();
+      expect(response.body.data.userProcessingWait).toEqual({
+        id: processing.id,
+        status: PROCESSING_STATUS.CANCELLED,
+        visibility: PROCESSING_VISIBILITY.PRIVATE,
+        user_id: processing.user_id,
+      });
+    });
+
+    it("should return an error waiting for a processing that was not found", async context => {
+      await userFactory.create({ email: context.userSession.email });
+
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: faker.string.uuid() },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          extensions: { code: "@processing_guard/PROCESSING_NOT_FOUND" },
+        }),
+      ]);
+      expect(response.body.data).toBeNull();
+    });
+
+    it("should return an error waiting for a processing when unauthorized", async context => {
+      const response = await context
+        .userAuthorized(context.request.post("/graphql"))
+        .set("Authorization", `Bearer someToken`)
+        .send({
+          query: USER_PROCESSING_WAIT_QUERY,
+          variables: { processing_id: faker.string.uuid() },
+        });
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ extensions: { code: "UNAUTHORIZED" } }),
+      ]);
+      expect(response.body.data).toBeNull();
+    });
+
+    it.for([
+      [0, { min: "timeout_seconds must not be less than 1" }],
+      [91, { max: "timeout_seconds must not be greater than 90" }],
+    ] as const)(
+      "should return an error waiting for a processing with a timeout of %i seconds",
+      async ([timeout_seconds, constraints], context) => {
+        const { processing } = await seedOwnedProcessing({
+          email: context.userSession.email,
+          status: PROCESSING_STATUS.RUNNING,
+        });
+
+        const response = await context
+          .userAuthorized(context.request.post("/graphql"))
+          .send({
+            query: USER_PROCESSING_WAIT_QUERY,
+            variables: { processing_id: processing.id, timeout_seconds },
+          });
+
+        expect(response.body.errors).toEqual([
+          expect.objectContaining({
+            message: "Argument Validation Error",
+            extensions: expect.objectContaining({
+              code: "GRAPHQL_VALIDATION_FAILED",
+              validationErrors: [
+                expect.objectContaining({
+                  property: "timeout_seconds",
+                  value: timeout_seconds,
+                  constraints,
+                }),
+              ],
+            }),
+          }),
+        ]);
+        expect(response.body.data).toBeNull();
+      },
+    );
+  });
+
   it("should request a dataset processing", async context => {
     const user = await userFactory.create({
       email: context.userSession.email,

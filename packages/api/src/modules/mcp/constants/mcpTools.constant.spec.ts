@@ -255,8 +255,8 @@ const SECRET_FIELD_EXCEPTIONS: Record<string, string[]> = {
 };
 
 describe("MCP: shared tool contract", () => {
-  it("should load the 53-tool contract", () => {
-    expect(contract).toHaveLength(53);
+  it("should load the 54-tool contract", () => {
+    expect(contract).toHaveLength(54);
   });
 
   it("should offer exactly the contract's user tools, in its order", () => {

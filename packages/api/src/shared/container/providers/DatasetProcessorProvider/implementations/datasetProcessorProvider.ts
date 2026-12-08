@@ -11,6 +11,7 @@ import { AppError } from "@shared/errors/AppError";
 
 // Provider import
 import { IInMemoryDatabaseProvider } from "@shared/container/providers/InMemoryDatabaseProvider/models/IInMemoryDatabase.provider";
+import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJob.provider";
 import { IWebsocketProvider } from "@shared/container/providers/WebsocketProvider/models/IWebsocket.provider";
 import { IDatasetProcessorProvider } from "../models/IDatasetProcessor.provider";
 
@@ -78,6 +79,9 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
 
     @inject("WebsocketProvider")
     public websocketProvider: IWebsocketProvider,
+
+    @inject("JobProvider")
+    private jobProvider: IJobProvider,
   ) {
     this.maxConcurrentJobs = getWorkerConfig().worker_max_concurrent_jobs;
     this.initialization = this.init();
@@ -181,11 +185,35 @@ class DatasetProcessorProvider implements IDatasetProcessorProvider {
       });
     }
 
+    const previousJobCount =
+      await this.inMemoryDatabaseProvider.connection.hget(
+        this.workerJobsKey,
+        worker_id,
+      );
+    const jobCount = data.processing_ids.length;
+
     await this.inMemoryDatabaseProvider.connection.hset(
       this.workerJobsKey,
       worker_id,
-      data.processing_ids.length.toString(),
+      jobCount.toString(),
     );
+
+    const hasFreedSlot =
+      jobCount < this.maxConcurrentJobs &&
+      (previousJobCount === null || jobCount < Number(previousJobCount));
+
+    if (hasFreedSlot)
+      await this.jobProvider
+        .add(
+          "DispatchDatasetProcessingJob",
+          { processing_ids: [] },
+          { attempts: 1 },
+        )
+        .catch((error: Error) =>
+          logger.error(
+            `❎ Cannot queue the dispatch of the pending processes. ${error.message}`,
+          ),
+        );
 
     await this.workerRepository.updateOne(
       { id: worker.id },

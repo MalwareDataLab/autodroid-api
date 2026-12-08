@@ -29,11 +29,12 @@ class DispatchDatasetProcessingJob implements IJob {
   public readonly concurrency = 1;
 
   public readonly jobOptions = {
-    attempts: 1440,
+    attempts: 17280,
     backoff: {
       type: "fixed",
-      delay: 60 * 1000,
+      delay: 5 * 1000,
     },
+    stackTraceLimit: 1,
   } satisfies IJobOptionsDTO;
   public readonly queueOptions: IQueueOptionsDTO = {
     guardInterval: 1000,

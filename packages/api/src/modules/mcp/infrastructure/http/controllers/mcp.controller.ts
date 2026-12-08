@@ -54,7 +54,7 @@ class McpController {
     });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
-      enableJsonResponse: true,
+      enableJsonResponse: req.body?.params?._meta?.progressToken === undefined,
     });
 
     res.on("close", () => {

@@ -384,7 +384,44 @@ exports[`MCP tools: run through the GraphQL API > 20 autodroid_show_processing s
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 21 autodroid_run_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 21 autodroid_wait_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+{
+  "created_at": "2026-03-01T10:13:00.000Z",
+  "dataset": {
+    "description": "Own dataset",
+    "id": "<ownDataset>",
+  },
+  "finished_at": "2026-03-01T11:00:00.000Z",
+  "id": "<finishedProcessing>",
+  "keep_until": "2030-01-01T00:00:00.000Z",
+  "metrics_file": {
+    "filename": "metrics.csv",
+    "id": "<metricsFile>",
+    "mime_type": "CSV",
+    "public_url": "https://storage.example.test/download/<metricsFile>",
+    "public_url_expires_at": "2030-01-01T00:00:00.000Z",
+    "size": 512,
+  },
+  "processor": {
+    "id": "<processor>",
+    "name": "Public processor",
+  },
+  "result_file": {
+    "filename": "result.zip",
+    "id": "<resultFile>",
+    "mime_type": "ZIP",
+    "public_url": "https://storage.example.test/download/<resultFile>",
+    "public_url_expires_at": "2030-01-01T00:00:00.000Z",
+    "size": 4096,
+  },
+  "started_at": "2026-03-01T10:00:00.000Z",
+  "status": "SUCCEEDED",
+  "user_id": "<ownerUser>",
+  "visibility": "PRIVATE",
+}
+`;
+
+exports[`MCP tools: run through the GraphQL API > 22 autodroid_run_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "<volatile>",
   "finished_at": null,
@@ -397,7 +434,7 @@ exports[`MCP tools: run through the GraphQL API > 21 autodroid_run_processing sh
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 22 autodroid_delete_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 23 autodroid_delete_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:14:00.000Z",
   "finished_at": null,
@@ -410,7 +447,7 @@ exports[`MCP tools: run through the GraphQL API > 22 autodroid_delete_processing
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 23 autodroid_extend_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 24 autodroid_extend_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:13:00.000Z",
   "finished_at": "2026-03-01T11:00:00.000Z",
@@ -423,7 +460,7 @@ exports[`MCP tools: run through the GraphQL API > 23 autodroid_extend_processing
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 24 autodroid_set_processing_visibility should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 25 autodroid_set_processing_visibility should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:13:00.000Z",
   "finished_at": "2026-03-01T11:00:00.000Z",
@@ -436,7 +473,7 @@ exports[`MCP tools: run through the GraphQL API > 24 autodroid_set_processing_vi
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 25 autodroid_estimate_processing_time should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 26 autodroid_estimate_processing_time should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "dataset_id": "<ownDataset>",
   "estimated_execution_time": 3600,
@@ -446,7 +483,7 @@ exports[`MCP tools: run through the GraphQL API > 25 autodroid_estimate_processi
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 26 autodroid_estimate_processing_finish should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 27 autodroid_estimate_processing_finish should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "dataset_id": "<ownDataset>",
   "estimated_finish_time": "<volatile>",
@@ -456,25 +493,25 @@ exports[`MCP tools: run through the GraphQL API > 26 autodroid_estimate_processi
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 27 autodroid_health_check should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 28 autodroid_health_check should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "checked_at": "<volatile>",
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 28 autodroid_health_liveness should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 29 autodroid_health_liveness should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "checked_at": "<volatile>",
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 29 autodroid_health_readiness should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 30 autodroid_health_readiness should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "checked_at": "<volatile>",
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 30 autodroid_admin_list_datasets should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 31 autodroid_admin_list_datasets should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -507,7 +544,7 @@ exports[`MCP tools: run through the GraphQL API > 30 autodroid_admin_list_datase
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 31 autodroid_admin_list_datasets should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 32 autodroid_admin_list_datasets should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -524,7 +561,7 @@ exports[`MCP tools: run through the GraphQL API > 31 autodroid_admin_list_datase
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 32 autodroid_admin_show_dataset should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 33 autodroid_admin_show_dataset should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:10:00.000Z",
   "description": "Other person's private dataset",
@@ -543,7 +580,7 @@ exports[`MCP tools: run through the GraphQL API > 32 autodroid_admin_show_datase
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 33 autodroid_admin_update_dataset should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 34 autodroid_admin_update_dataset should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:10:00.000Z",
   "description": "Admin edited",
@@ -554,7 +591,7 @@ exports[`MCP tools: run through the GraphQL API > 33 autodroid_admin_update_data
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 34 autodroid_admin_set_dataset_visibility should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 35 autodroid_admin_set_dataset_visibility should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:10:00.000Z",
   "description": "Other person's private dataset",
@@ -565,7 +602,7 @@ exports[`MCP tools: run through the GraphQL API > 34 autodroid_admin_set_dataset
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 35 autodroid_admin_delete_dataset should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 36 autodroid_admin_delete_dataset should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:10:00.000Z",
   "description": "Other person's private dataset",
@@ -576,7 +613,7 @@ exports[`MCP tools: run through the GraphQL API > 35 autodroid_admin_delete_data
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 36 autodroid_admin_list_processors should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 37 autodroid_admin_list_processors should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -646,7 +683,7 @@ exports[`MCP tools: run through the GraphQL API > 36 autodroid_admin_list_proces
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 37 autodroid_admin_show_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 38 autodroid_admin_show_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "allowed_mime_types": "text/csv",
   "configuration": {
@@ -686,7 +723,7 @@ exports[`MCP tools: run through the GraphQL API > 37 autodroid_admin_show_proces
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 38 autodroid_admin_show_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 39 autodroid_admin_show_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "allowed_mime_types": "image/png",
   "configuration": {
@@ -713,7 +750,7 @@ exports[`MCP tools: run through the GraphQL API > 38 autodroid_admin_show_proces
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 39 autodroid_admin_create_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 40 autodroid_admin_create_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "allowed_mime_types": "text/csv",
   "configuration": {
@@ -765,7 +802,7 @@ exports[`MCP tools: run through the GraphQL API > 39 autodroid_admin_create_proc
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 40 autodroid_admin_update_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 41 autodroid_admin_update_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "allowed_mime_types": "text/csv",
   "configuration": {
@@ -817,7 +854,7 @@ exports[`MCP tools: run through the GraphQL API > 40 autodroid_admin_update_proc
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 41 autodroid_admin_delete_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 42 autodroid_admin_delete_processor should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "allowed_mime_types": "image/png",
   "configuration": {
@@ -844,7 +881,7 @@ exports[`MCP tools: run through the GraphQL API > 41 autodroid_admin_delete_proc
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 42 autodroid_admin_list_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 43 autodroid_admin_list_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -883,7 +920,7 @@ exports[`MCP tools: run through the GraphQL API > 42 autodroid_admin_list_proces
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 43 autodroid_admin_list_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 44 autodroid_admin_list_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -902,7 +939,7 @@ exports[`MCP tools: run through the GraphQL API > 43 autodroid_admin_list_proces
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 44 autodroid_admin_show_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 45 autodroid_admin_show_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:13:00.000Z",
   "dataset": {
@@ -939,7 +976,7 @@ exports[`MCP tools: run through the GraphQL API > 44 autodroid_admin_show_proces
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 45 autodroid_admin_update_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 46 autodroid_admin_update_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:13:00.000Z",
   "finished_at": "2026-03-01T11:00:00.000Z",
@@ -952,7 +989,7 @@ exports[`MCP tools: run through the GraphQL API > 45 autodroid_admin_update_proc
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 46 autodroid_admin_delete_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 47 autodroid_admin_delete_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:13:00.000Z",
   "finished_at": "2026-03-01T11:00:00.000Z",
@@ -965,25 +1002,9 @@ exports[`MCP tools: run through the GraphQL API > 46 autodroid_admin_delete_proc
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 47 autodroid_admin_clean_expired_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 48 autodroid_admin_clean_expired_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "removed": 0,
-}
-`;
-
-exports[`MCP tools: run through the GraphQL API > 48 autodroid_admin_estimate_processing_time should answer with exactly the contract's fields and none of the world's secrets 1`] = `
-{
-  "has_next_page": false,
-  "items": [
-    {
-      "dataset_id": "<ownDataset>",
-      "estimated_execution_time": 3600,
-      "estimated_total_time": 7260,
-      "estimated_waiting_time": 3660,
-      "processor_id": "<processor>",
-    },
-  ],
-  "total_count": 1,
 }
 `;
 
@@ -1003,13 +1024,29 @@ exports[`MCP tools: run through the GraphQL API > 49 autodroid_admin_estimate_pr
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 50 autodroid_admin_fail_dangling_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 50 autodroid_admin_estimate_processing_time should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+{
+  "has_next_page": false,
+  "items": [
+    {
+      "dataset_id": "<ownDataset>",
+      "estimated_execution_time": 3600,
+      "estimated_total_time": 7260,
+      "estimated_waiting_time": 3660,
+      "processor_id": "<processor>",
+    },
+  ],
+  "total_count": 1,
+}
+`;
+
+exports[`MCP tools: run through the GraphQL API > 51 autodroid_admin_fail_dangling_processing should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "failed": 1,
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 51 autodroid_admin_list_workers should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 52 autodroid_admin_list_workers should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -1029,7 +1066,7 @@ exports[`MCP tools: run through the GraphQL API > 51 autodroid_admin_list_worker
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 52 autodroid_admin_show_worker should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 53 autodroid_admin_show_worker should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "archived_at": null,
   "created_at": "2026-03-01T10:18:00.000Z",
@@ -1043,7 +1080,7 @@ exports[`MCP tools: run through the GraphQL API > 52 autodroid_admin_show_worker
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 53 autodroid_admin_update_worker should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 54 autodroid_admin_update_worker should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "archived_at": null,
   "created_at": "2026-03-01T10:18:00.000Z",
@@ -1057,7 +1094,7 @@ exports[`MCP tools: run through the GraphQL API > 53 autodroid_admin_update_work
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 54 autodroid_admin_delete_worker should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 55 autodroid_admin_delete_worker should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "archived_at": "<volatile>",
   "created_at": "2026-03-01T10:18:00.000Z",
@@ -1071,13 +1108,13 @@ exports[`MCP tools: run through the GraphQL API > 54 autodroid_admin_delete_work
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 55 autodroid_admin_clean_missing_workers should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 56 autodroid_admin_clean_missing_workers should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "removed": 1,
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 56 autodroid_admin_list_worker_registration_tokens should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 57 autodroid_admin_list_worker_registration_tokens should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "has_next_page": false,
   "items": [
@@ -1098,7 +1135,7 @@ exports[`MCP tools: run through the GraphQL API > 56 autodroid_admin_list_worker
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 57 autodroid_admin_show_worker_registration_token should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 58 autodroid_admin_show_worker_registration_token should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:17:00.000Z",
   "expires_at": null,
@@ -1108,7 +1145,7 @@ exports[`MCP tools: run through the GraphQL API > 57 autodroid_admin_show_worker
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 58 autodroid_admin_create_worker_registration_token should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 59 autodroid_admin_create_worker_registration_token should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "<volatile>",
   "expires_at": "2031-06-01T00:00:00.000Z",
@@ -1118,7 +1155,7 @@ exports[`MCP tools: run through the GraphQL API > 58 autodroid_admin_create_work
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 59 autodroid_admin_delete_worker_registration_token should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 60 autodroid_admin_delete_worker_registration_token should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "created_at": "2026-03-01T10:17:00.000Z",
   "expires_at": null,
@@ -1127,7 +1164,7 @@ exports[`MCP tools: run through the GraphQL API > 59 autodroid_admin_delete_work
 }
 `;
 
-exports[`MCP tools: run through the GraphQL API > 60 autodroid_admin_remove_dangling_files should answer with exactly the contract's fields and none of the world's secrets 1`] = `
+exports[`MCP tools: run through the GraphQL API > 61 autodroid_admin_remove_dangling_files should answer with exactly the contract's fields and none of the world's secrets 1`] = `
 {
   "removed": 0,
 }

@@ -97,6 +97,34 @@ describe("Controller: McpController", () => {
       );
     });
 
+    it.each(["call-1", 0])(
+      "should stream the answer as server-sent events when the client asks for progress with token %s",
+      async progressToken => {
+        req.body = {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "autodroid_wait_processing",
+            arguments: { processing_id: "processing-1" },
+            _meta: { progressToken },
+          },
+        };
+
+        await controller.handle(req as Request, res as unknown as Response);
+
+        expect(mocks.StreamableHTTPServerTransport).toHaveBeenCalledWith({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: false,
+        });
+        expect(mocks.transportHandleRequest).toHaveBeenCalledWith(
+          req,
+          res,
+          req.body,
+        );
+      },
+    );
+
     it("should refuse a batch of messages, which would count as one request against the rate limit", async () => {
       req.body = [
         { jsonrpc: "2.0", id: 1, method: "tools/list" },
