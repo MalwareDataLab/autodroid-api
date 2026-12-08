@@ -164,6 +164,11 @@ const MCP_TOOL_SCENARIOS: IMcpToolScenario[] = [
     input: world => ({ processing_id: world.finishedProcessing.id }),
   },
   {
+    tool: "autodroid_wait_processing",
+    caller: "owner",
+    input: world => ({ processing_id: world.finishedProcessing.id }),
+  },
+  {
     tool: "autodroid_run_processing",
     caller: "owner",
     input: world => ({

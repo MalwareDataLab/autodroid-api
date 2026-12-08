@@ -17,6 +17,7 @@ import { getWorkerConfig } from "@config/worker";
 import { AppError } from "@shared/errors/AppError";
 
 // Provider import
+import { IJobProvider } from "@shared/container/providers/JobProvider/models/IJob.provider";
 import { IWebsocketProvider } from "@shared/container/providers/WebsocketProvider/models/IWebsocket.provider";
 
 // Util import
@@ -114,12 +115,14 @@ describe("Provider: DatasetProcessorProvider", () => {
     initialization: Promise<void>;
     connection: {
       hdel: ReturnType<typeof vi.fn>;
+      hget: ReturnType<typeof vi.fn>;
       hset: ReturnType<typeof vi.fn>;
       hgetall: ReturnType<typeof vi.fn>;
       hincrby: ReturnType<typeof vi.fn>;
     };
   };
   let websocketProviderMock: Mocked<IWebsocketProvider>;
+  let jobProviderMock: Mocked<IJobProvider>;
   let fileProcessSpy: MockInstance<typeof File.process>;
 
   let provider: DatasetProcessorProvider;
@@ -161,6 +164,7 @@ describe("Provider: DatasetProcessorProvider", () => {
       initialization: Promise.resolve(),
       connection: {
         hdel: vi.fn().mockResolvedValue(1),
+        hget: vi.fn().mockResolvedValue(null),
         hset: vi.fn().mockResolvedValue(1),
         hgetall: vi.fn().mockResolvedValue({}),
         hincrby: vi.fn().mockResolvedValue(1),
@@ -175,6 +179,12 @@ describe("Provider: DatasetProcessorProvider", () => {
       once: vi.fn(),
     };
 
+    jobProviderMock = {
+      initialization: Promise.resolve(),
+      add: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn(),
+    };
+
     fileProcessSpy = vi.spyOn(File, "process");
 
     provider = new DatasetProcessorProvider(
@@ -182,6 +192,7 @@ describe("Provider: DatasetProcessorProvider", () => {
       processingRepositoryMock,
       inMemoryDatabaseProviderMock as any,
       websocketProviderMock,
+      jobProviderMock,
     );
     await provider.initialization;
   });
@@ -213,6 +224,93 @@ describe("Provider: DatasetProcessorProvider", () => {
       );
     });
     expect(workerRepositoryMock.updateOne).toHaveBeenCalled();
+  });
+
+  describe("when a worker reports its status", () => {
+    const reportStatus = async ({
+      previousJobCount,
+      jobCount,
+    }: {
+      previousJobCount: string | null;
+      jobCount: number;
+    }) => {
+      const worker = workerFactory.build();
+      workerRepositoryMock.findOne.mockResolvedValueOnce(worker);
+      workerRepositoryMock.updateOne.mockResolvedValueOnce(worker);
+      inMemoryDatabaseProviderMock.connection.hget.mockResolvedValueOnce(
+        previousJobCount,
+      );
+
+      await (provider as any).handleWorkerStatus({
+        worker_id: worker.id,
+        data: {
+          name: worker.name,
+          version: worker.version,
+          processing_ids: Array.from({ length: jobCount }, () =>
+            faker.string.uuid(),
+          ),
+        },
+      });
+
+      expect(inMemoryDatabaseProviderMock.connection.hget).toHaveBeenCalledWith(
+        workerJobsKey,
+        worker.id,
+      );
+      expect(inMemoryDatabaseProviderMock.connection.hset).toHaveBeenCalledWith(
+        workerJobsKey,
+        worker.id,
+        jobCount.toString(),
+      );
+    };
+
+    it("should queue a dispatch of the pending processes once when a busy worker frees a slot", async () => {
+      await reportStatus({ previousJobCount: "2", jobCount: 1 });
+
+      expect(jobProviderMock.add.mock.calls).toEqual([
+        [
+          "DispatchDatasetProcessingJob",
+          { processing_ids: [] },
+          { attempts: 1 },
+        ],
+      ]);
+    });
+
+    it("should queue a dispatch when a worker it had no count for reports a free slot", async () => {
+      await reportStatus({ previousJobCount: null, jobCount: 0 });
+
+      expect(jobProviderMock.add.mock.calls).toEqual([
+        [
+          "DispatchDatasetProcessingJob",
+          { processing_ids: [] },
+          { attempts: 1 },
+        ],
+      ]);
+    });
+
+    it.each([
+      ["the job count stays the same", "1", 1],
+      ["the job count rises", "0", 1],
+      ["the job count drops but every slot is still taken", "3", 2],
+      ["a worker it had no count for reports every slot taken", null, 2],
+    ])(
+      "should not queue a dispatch when %s",
+      async (_case, previousJobCount, jobCount) => {
+        await reportStatus({ previousJobCount, jobCount });
+
+        expect(jobProviderMock.add).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should log and keep the status when the dispatch cannot be queued", async () => {
+      jobProviderMock.add.mockRejectedValueOnce(new Error("queue is down"));
+
+      await reportStatus({ previousJobCount: "1", jobCount: 0 });
+
+      expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+        "❎ Cannot queue the dispatch of the pending processes. queue is down",
+      );
+      expect(workerRepositoryMock.updateOne).toHaveBeenCalled();
+    });
   });
 
   it("should evict and throw when the status worker is not found", async () => {

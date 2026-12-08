@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 // Configuration import
@@ -70,6 +70,8 @@ describe("Util: createMcpServer", () => {
     createMcpServer({ session, executeOperation });
 
   const toolHandler = (index = 0) => mocks.registerTool.mock.calls[index][2];
+
+  const callWithoutProgress = { sendNotification: vi.fn() };
 
   beforeEach(() => {
     mocks.McpServer.mockImplementation(() => ({
@@ -166,7 +168,9 @@ describe("Util: createMcpServer", () => {
     executeOperation.mockResolvedValue({ user: { id: "user-1" } });
     create();
 
-    await expect(toolHandler()({ take: 5 })).resolves.toEqual({
+    await expect(
+      toolHandler()({ take: 5 }, callWithoutProgress),
+    ).resolves.toEqual({
       content: [
         { type: "text", text: JSON.stringify({ id: "user-1" }, null, 2) },
       ],
@@ -232,7 +236,7 @@ describe("Util: createMcpServer", () => {
     ]);
     create();
 
-    await expect(toolHandler()({})).resolves.toEqual({
+    await expect(toolHandler()({}, callWithoutProgress)).resolves.toEqual({
       content: [
         { type: "text", text: JSON.stringify({ closed: true }, null, 2) },
       ],
@@ -250,7 +254,7 @@ describe("Util: createMcpServer", () => {
     );
     create();
 
-    await expect(toolHandler()({})).resolves.toEqual({
+    await expect(toolHandler()({}, callWithoutProgress)).resolves.toEqual({
       isError: true,
       content: [{ type: "text", text: "You are not allowed to do that." }],
     });
@@ -264,11 +268,133 @@ describe("Util: createMcpServer", () => {
     executeOperation.mockRejectedValue(failure);
     create();
 
-    await expect(toolHandler()({})).resolves.toEqual({
+    await expect(toolHandler()({}, callWithoutProgress)).resolves.toEqual({
       isError: true,
       content: [{ type: "text", text: "Internal server error." }],
     });
     expect(logger.error).toHaveBeenCalledOnce();
     expect(mocks.captureException).toHaveBeenCalledWith(failure);
+  });
+
+  describe("progress", () => {
+    const settleOperationLater = () => {
+      let settle: {
+        resolve: (data: unknown) => void;
+        reject: (error: unknown) => void;
+      } = undefined!;
+      executeOperation.mockReturnValue(
+        new Promise((resolve, reject) => {
+          settle = { resolve, reject };
+        }),
+      );
+      return settle;
+    };
+
+    const callAskingProgress = (progressToken: string | number) => ({
+      _meta: { progressToken },
+      sendNotification: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const progressSent = (call: {
+      sendNotification: ReturnType<typeof vi.fn>;
+    }) =>
+      call.sendNotification.mock.calls.map(([notification]) => notification);
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each(["call-1", 0])(
+      "should tell the client every 5 seconds that a tool is still running when it asked for progress with token %s",
+      async progressToken => {
+        const operation = settleOperationLater();
+        create();
+        const call = callAskingProgress(progressToken);
+
+        const result = toolHandler()({}, call);
+        await vi.advanceTimersByTimeAsync(4999);
+        const sentBeforeFiveSeconds = progressSent(call);
+        await vi.advanceTimersByTimeAsync(5001);
+        operation.resolve({ user: { id: "user-1" } });
+        await expect(result).resolves.toEqual({
+          content: [
+            { type: "text", text: JSON.stringify({ id: "user-1" }, null, 2) },
+          ],
+          structuredContent: { id: "user-1" },
+        });
+        await vi.advanceTimersByTimeAsync(20000);
+
+        expect(sentBeforeFiveSeconds).toEqual([]);
+        expect(progressSent(call)).toEqual([
+          {
+            method: "notifications/progress",
+            params: { progressToken, progress: 1 },
+          },
+          {
+            method: "notifications/progress",
+            params: { progressToken, progress: 2 },
+          },
+        ]);
+      },
+    );
+
+    it("should stop telling the client a tool is running once the tool fails", async () => {
+      const operation = settleOperationLater();
+      create();
+      const call = callAskingProgress("call-1");
+
+      const result = toolHandler()({}, call);
+      await vi.advanceTimersByTimeAsync(5000);
+      operation.reject(
+        new AppError({ key: "@test/NOT_FOUND", message: "Not found." }),
+      );
+      await expect(result).resolves.toEqual({
+        isError: true,
+        content: [{ type: "text", text: "Not found." }],
+      });
+      await vi.advanceTimersByTimeAsync(20000);
+
+      expect(progressSent(call)).toEqual([
+        {
+          method: "notifications/progress",
+          params: { progressToken: "call-1", progress: 1 },
+        },
+      ]);
+    });
+
+    it("should send no progress to a client that did not ask for it", async () => {
+      const operation = settleOperationLater();
+      create();
+
+      const result = toolHandler()({}, callWithoutProgress);
+      await vi.advanceTimersByTimeAsync(20000);
+      operation.resolve({ user: { id: "user-1" } });
+      await result;
+
+      expect(callWithoutProgress.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it("should finish the tool when the client can no longer receive progress", async () => {
+      const operation = settleOperationLater();
+      create();
+      const call = callAskingProgress("call-1");
+      call.sendNotification.mockRejectedValue(new Error("Not connected"));
+
+      const result = toolHandler()({}, call);
+      await vi.advanceTimersByTimeAsync(10000);
+      operation.resolve({ user: { id: "user-1" } });
+
+      await expect(result).resolves.toEqual({
+        content: [
+          { type: "text", text: JSON.stringify({ id: "user-1" }, null, 2) },
+        ],
+        structuredContent: { id: "user-1" },
+      });
+      expect(call.sendNotification).toHaveBeenCalledTimes(2);
+    });
   });
 });

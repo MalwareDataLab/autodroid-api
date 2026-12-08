@@ -32,13 +32,21 @@ export const MCP_PROCESSING_TOOLS: IMcpToolDefinition[] = [
   {
     name: "autodroid_show_processing",
     description:
-      "Show one processing run, yours or any PUBLIC one, including its status, its dataset and processor, and the download links of its result and metrics files.",
+      "Show one processing run, yours or any PUBLIC one, including its status, its dataset and processor, and the download links of its result and metrics files. To wait until it finishes, call autodroid_wait_processing.",
     annotations: MCP_READ_TOOL_ANNOTATIONS,
     document: `query ($processing_id: String!) { userProcessing(processing_id: $processing_id) { ${MCP_PROCESSING_DETAIL_SELECTION} } }`,
   },
   {
+    name: "autodroid_wait_processing",
+    description:
+      "Wait for one processing run, yours or any PUBLIC one, to finish, and show it as autodroid_show_processing does. Returns as soon as the run finishes, or its current state after timeout_seconds (default 25, at most 90); call it again to keep waiting.",
+    annotations: MCP_READ_TOOL_ANNOTATIONS,
+    document: `query ($processing_id: String!, $timeout_seconds: Int) { userProcessingWait(processing_id: $processing_id, timeout_seconds: $timeout_seconds) { ${MCP_PROCESSING_DETAIL_SELECTION} } }`,
+  },
+  {
     name: "autodroid_run_processing",
-    description: "Start a processing run of a dataset with a processor.",
+    description:
+      "Start a processing run of a dataset with a processor. To wait until it finishes, call autodroid_wait_processing.",
     annotations: MCP_WRITE_TOOL_ANNOTATIONS,
     document: `mutation ($data: RequestDatasetProcessingSchema!) { userRequestDatasetProcessing(data: $data) { ${MCP_PROCESSING_SELECTION} } }`,
   },

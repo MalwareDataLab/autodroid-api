@@ -28,6 +28,7 @@ import {
   ProcessingGetEstimatedFinishTimeSchema,
 } from "@modules/processing/schemas/processingTimeEstimation.schema";
 import { ProcessingUpdateVisibilitySchema } from "@modules/processing/schemas/processingUpdateVisibility.schema";
+import { ProcessingWaitSchema } from "@modules/processing/schemas/processingWait.schema";
 import { RequestDatasetProcessingSchema } from "@modules/processing/schemas/requestDatasetProcessing.schema";
 import { SortingFieldSchema } from "@modules/sorting/schemas/sorting.schema";
 
@@ -39,6 +40,7 @@ import { UserProcessingGetEstimatedFinishDateService } from "@modules/processing
 import { UserProcessingIndexService } from "@modules/processing/services/userProcessingIndex.service";
 import { UserProcessingShowService } from "@modules/processing/services/userProcessingShow.service";
 import { UserProcessingUpdateVisibilityService } from "@modules/processing/services/userProcessingUpdateVisibility.service";
+import { UserProcessingWaitService } from "@modules/processing/services/userProcessingWait.service";
 import { UserRequestDatasetProcessingService } from "@modules/processing/services/userRequestDatasetProcessing.service";
 
 class UserProcessingResolver {
@@ -87,6 +89,32 @@ class UserProcessingResolver {
       user: user_session.user,
 
       processing_id,
+
+      language,
+    });
+
+    return processing;
+  }
+
+  @Authorized()
+  @Query(() => Processing)
+  async userProcessingWait(
+    @ArgUUID("processing_id", { description: "The processing run id." })
+    processing_id: string,
+
+    @Args() { timeout_seconds }: ProcessingWaitSchema,
+
+    @Ctx() { language, user_session }: GraphQLContext,
+  ): Promise<Processing> {
+    const userProcessingWaitService = container.resolve(
+      UserProcessingWaitService,
+    );
+
+    const processing = await userProcessingWaitService.execute({
+      user: user_session.user,
+
+      processing_id,
+      timeout_seconds,
 
       language,
     });

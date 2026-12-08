@@ -1,6 +1,8 @@
 export const MCP_SERVER_NAME = "autodroid";
 
 export const MCP_TAKE_DEFAULT = 10;
+
+export const MCP_PROGRESS_INTERVAL_MS = 5000;
 export const MCP_TAKE_LIMIT = 100;
 
 export const MCP_UNOFFERED_ARGUMENTS = ["after", "before", "first", "last"];

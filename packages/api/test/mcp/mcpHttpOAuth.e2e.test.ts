@@ -360,7 +360,7 @@ describe("E2E: remote MCP OAuth + Streamable HTTP endpoint", () => {
       (tool: { name: string }) => tool.name,
     );
     expect(toolNames).toEqual([...NON_ADMIN_TOOL_NAMES, ...ADMIN_TOOL_NAMES]);
-    expect(toolNames).toHaveLength(53);
+    expect(toolNames).toHaveLength(54);
 
     const adminListDatasetsResponse = await context.request
       .post("/mcp")
